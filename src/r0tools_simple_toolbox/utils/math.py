@@ -1,87 +1,58 @@
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 
-def get_selection_orientation_matrix(obj, bm) -> Matrix:
+def selection_frame(bm):
     """
-    Compute a world-space rotation matrix (4x4) representing the 'Normal' orientation of the current bmesh selection.
-    Returns None if there is no valid selection.
+    Return (normal, tanget, median) of the selection in object local space.
+    tangent may be None. Returns None when nothing is selected.
     """
     bm.normal_update()
 
-    mat3 = obj.matrix_world.to_3x3()
-    normal_mat = mat3.inverted_safe().transposed()  # correct transform for normals
-
-    selected_faces = [f for f in bm.faces if f.select]
-    selected_edges = [e for e in bm.edges if e.select]
-    selected_verts = [v for v in bm.verts if v.select]
-
-    normal_local = None
-    tangent_local = None
-
-    if selected_faces:
-        n = Vector()
-        for f in selected_faces:
-            n += f.normal * f.calc_area()
-        if n.length == 0:
-            n = selected_faces[0].normal.copy()
-        normal_local = n.normalized()
-        v0, v1 = selected_faces[0].verts[0], selected_faces[0].verts[1]
-        tangent_local = v1.co - v0.co
-
-    elif selected_edges:
-        n = Vector()
-        has_face_normal = False
-        for e in selected_edges:
-            for f in e.link_faces:
-                n += f.normal
-                has_face_normal = True
-        if not has_face_normal:
-            for e in selected_edges:
-                n += e.verts[0].normal + e.verts[1].normal
-        if n.length == 0:
-            n = Vector((0.0, 0.0, 1.0))
-        normal_local = n.normalized()
-
-        t = Vector()
-        for e in selected_edges:
-            d = e.verts[1].co - e.verts[0].co
-            if d.dot(t) < 0:
-                d = -d
-            t += d
-        tangent_local = t
-
-    elif selected_verts:
-        n = Vector()
-        for v in selected_verts:
-            n += v.normal
-        if n.length == 0:
-            n = Vector((0.0, 0.0, 1.0))
-        normal_local = n.normalized()
-
-        tangent_local = None
-        for v in selected_verts:
-            for e in v.link_edges:
-                tangent_local = e.other_vert(v).co - v.co
-                break
-            if tangent_local:
-                break
-        if tangent_local is None:
-            tangent_local = Vector((1.0, 0.0, 0.0))
-    else:
+    sel_verts = [v for v in bm.verts if v.select]
+    if not sel_verts:
         return None
 
-    normal_world = (normal_mat @ normal_local).normalized()
-    tangent_world = mat3 @ tangent_local
+    sel_edges = [e for e in bm.edges if e.select]
+    sel_faces = [f for f in bm.faces if f.select]
+    median = sum((v.co for v in sel_verts), Vector()) / len(sel_verts)
 
-    if tangent_world.length < 1e-8 or abs(tangent_world.normalized().dot(normal_world)) > 0.9999:
-        fallback = Vector((1.0, 0.0, 0.0))
-        if abs(fallback.dot(normal_world)) > 0.9999:
-            fallback = Vector((0.0, 1.0, 0.0))
-        tangent_world = fallback
+    normal = Vector()
+    if sel_faces:
+        # Area weighted average of face normals
+        for f in sel_faces:
+            normal += f.normal * f.calc_area()
+    else:
+        # Outward hint from the vertex normals, used to pick the sign
+        hint = sum((v.normal for v in sel_verts), Vector())
+        if len(sel_verts) >= 3:
+            # Best fit plane through the selected verts
+            pts = np.array([v.co for v in sel_verts])
+            _u, s, vt = np.linalg.svd(pts - pts.mean(axis=0))
+            if s[1] > 1e-6:  # Not collinear
+                normal = Vector(vt[2])
+                if hint.length > 1e-8 and normal.dot(hint) < 0.0:
+                    normal.negate()
 
-    tangent_world = (tangent_world - tangent_world.project(normal_world)).normalized()
-    binormal_world = normal_world.cross(tangent_world).normalized()
-    tangent_world = binormal_world.cross(normal_world).normalized()
+        if normal.length < 1e-8:
+            # One vertex, one edge or collinear verts
+            for e in sel_edges:
+                for f in e.link_faces:
+                    normal += f.normal
+            if normal.length < 1e-8:
+                normal = hint
 
-    rotation = Matrix((tangent_world, binormal_world, normal_world)).transposed().to_4x4()
-    return rotation
+    if normal.length < 1e-8:
+        return None
+
+    normal.normalize()
+
+    # Tanget: longest selected edge, flattened onto the selection plane
+    tangent = None
+    if sel_edges:
+        longest = max(sel_edges, key=lambda e: e.calc_length())
+        t = longest.verts[1].co - longest.verts[0].co
+        t -= t.project(normal)
+        if t.length > 1e-8:
+            tanget = t.normalized()
+
+    return normal, tangent, median

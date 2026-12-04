@@ -7,8 +7,15 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from bpy.props import BoolProperty, FloatProperty, IntProperty, StringProperty
-from mathutils import Matrix, Vector
+import numpy as np
+from bpy.props import (
+    BoolProperty,
+    EnumProperty,
+    FloatProperty,
+    IntProperty,
+    StringProperty,
+)
+from mathutils import Matrix, Quaternion, Vector
 
 from . import settings
 from . import utils as u
@@ -1372,95 +1379,146 @@ class SimpleToolbox_OT_RestoreRotationFromSelection(bpy.types.Operator):
     bl_label = "Restore Rotation"
     bl_idname = "r0tools.rotation_from_selection"
     bl_description = (
-        "Given a selection of vertices/edges/faces, align each object such that the "
-        "selection aligns to the Z Axis.\n\nSHIFT: Clear object rotations on finish."
+        "Use the selected vertices/edges/faces to define how each object should be oriented.\n"
+        "By default the selection ends up facing down (e.g. select the base of a pyramid to make it point up).\n\n"
+        "SHIFT: Keep the object where it is and move the rotation into its transform instead,\n"
+        "so Clear Rotation (Alt+R) makes it upright"
     )
     bl_options = {"REGISTER", "UNDO"}
 
-    clear_rotation_on_align: BoolProperty(name="Clear Rotation(s)", default=False)  # type: ignore
-    origin_to_selection: BoolProperty(name="Origin to Selection", default=False)  # type: ignore
-    keep_empty: BoolProperty(name="Keep Empty (Debug)", default=False)  # type: ignore
+    mode: EnumProperty(
+        name="Mode",
+        items=[
+            (
+                "ROTATE",
+                "Rotate Object",
+                "Rotate the object so the selection faces the chosen direction. Mesh data is untouched",
+            ),
+            (
+                "RESTORE",
+                "Restore Rotation",
+                "Keep the object visually in place. Rotate the mesh data upright and put the inverse rotation on the object, so clearing rotation makes it upright",
+            ),
+        ],
+        default="ROTATE",
+    )  # type: ignore
+
+    target_axis: EnumProperty(
+        name="Selection Faces",
+        description="World direction the selection's normal should point to",
+        items=[
+            ("NEG_Z", "-Z (Down)", ""),
+            ("POS_Z", "+Z (Up)", ""),
+            ("NEG_X", "-X", ""),
+            ("POS_X", "+X", ""),
+            ("NEG_Y", "-Y", ""),
+            ("POS_Y", "+Y", ""),
+        ],
+        default="NEG_Z",
+    )  # type: ignore
+
+    pivot: EnumProperty(
+        name="Pivot",
+        description="Point to rotate around (Rotate Object mode only)",
+        items=[
+            ("SELECTION", "Selection", "The selection stays in place"),
+            ("ORIGIN", "Object Origin", "The object origin stays in place"),
+        ],
+        default="SELECTION",
+    )  # type: ignore
+
+    align_tanget: BoolProperty(
+        name="Align Edge to Axis",
+        description="Also spin around the target axis so the longest selected edge lines up with world axis",
+        default=False,
+    )  # type: ignore
+
+    _AXES = {
+        "NEG_Z": Vector((0.0, 0.0, -1.0)),
+        "POS_Z": Vector((0.0, 0.0, 1.0)),
+        "NEG_X": Vector((-1.0, 0.0, 0.0)),
+        "POS_X": Vector((1.0, 0.0, 0.0)),
+        "NEG_Y": Vector((0.0, -1.0, 0.0)),
+        "POS_Y": Vector((0.0, 1.0, 0.0)),
+    }
 
     @classmethod
     def poll(cls, context):
-        return u.get_selected_objects(context) and context.mode == u.OBJECT_MODES.EDIT_MESH
+        return context.mode == u.OBJECT_MODES.EDIT_MESH and bool(context.objects_in_mode_unique_data)
 
     def invoke(self, context, event):
-        self.clear_rotation_on_align = bool(event.shift)
-        self.origin_to_selection = False
+        self.mode = "RESTORE" if event.shift else "ROTATE"
         return self.execute(context)
+
+    def darw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.prop(self, "mode")
+        layout.prop(self, "target_axis")
+        row = layout.row()
+        row.enabled = self.mode == "ROTATE"
+        row.prop(self, "pivot")
+        layout.prop(self, "align_tanget")
 
     def execute(self, context):
         log.info("------------- Restore Rotation From Selection -------------")
 
-        scene = u.get_scene()
-        view_layer = context.view_layer
+        target = self._AXES[self.target_axis]
+        # Reference axis for the optional spin. Must not be parallel to target
+        ref_axis = Vector((0.0, 0.1, 0.0)) if abs(target.x) > 0.5 else Vector((1.0, 0.0, 0.0))
 
-        orig_cursor_matrix = scene.cursor.matrix.copy()
-        orig_active = view_layer.objects.active
+        done = 0
+        for obj in context.objects_in_mode_unique_data:
+            if obj.type != "MESH":
+                continue
 
-        objs = [o for o in context.objects_in_mode_unique_data if o.type == "MESH"]
-        if not objs:
-            msg = "No mesh objects in Edit Mode."
+            bm = bmesh.from_edit_mesh(obj.data)
+            frame = u.selection_frame(bm)
+            if frame is None:
+                log.debug(f"No usable selection on {obj.name}, skipping.")
+                continue
+            normal_local, tanget_local, median_local = frame
+
+            mw = obj.matrix_world.copy()
+            mat3 = mw.to_3x3()
+            normal_world = (mat3.inverted_safe().transposed() @ normal_local).normalized()
+
+            # Shortest rotation taking the selection normal onto the target axis
+            delta = normal_world.rotation_difference(target)
+
+            if self.align_tanget and tanget_local is not None:
+                t = delta @ (mat3 @ tanget_local)
+                t -= t.project(target)
+                if t.length > 1e-8:
+                    t.normalize()
+                    angle = math.atan2(t.cross(ref_axis).dot(target), t.dot(ref_axis))
+                    delta = Quaternion(target, angle) @ delta
+
+            if self.mode == "ROTATE":
+                pivot = mw @ median_local if self.pivot == "SELECTION" else mw.translation.copy()
+                obj.matrix_world = (
+                    Matrix.Translation(pivot) @ delta.to_matrix().to_4x4() @ Matrix.Translation(-pivot) @ mw
+                )
+            else:
+                # Mesh data becomes upright in local space, object holds the inverse rotation
+                # World result is unchanged: T @ delta^-1 @ S @ (S^-1 @ (delta @ R) @ S) == T @ R @ S
+
+                loc, rot, scale = mw.decompose()
+                scale_mat = Matrix.Diagonal(scale)
+                data_mat = scale_mat.inverted_safe() @ (delta @ rot).to_matrix() @ scale_mat
+                bmesh.ops.transform(bm, matrix=data_mat.to_4x4(), verts=bm.verts)
+                bmesh.update_edit_mesh(obj.data)
+                obj.matrix_world = Matrix.LocRotScale(loc, delta.inverted(), scale)
+
+            done += 1
+
+        if not done:
+            msg = "Nothing selected to orient from."
             log.warning(msg)
             self.report({"WARNING"}, msg)
             return {"CANCELLED"}
 
-        empties = []
-
-        for obj in objs:
-            bm = bmesh.from_edit_mesh(obj.data)
-
-            rot_matrix = u.get_selection_orientation_matrix(obj, bm)
-            if rot_matrix is None:
-                log.debug(f"No selection on {obj.name}, skipping.")
-                continue
-
-            sel_verts = [v for v in bm.verts if v.select]
-            local_median = sum((v.co for v in sel_verts), Vector()) / len(sel_verts)
-            world_median = obj.matrix_world @ local_median
-
-            target_matrix = Matrix.Translation(world_median) @ rot_matrix
-
-            # Snap an empty to that transform
-            empty = bpy.data.objects.new(f"{obj.name}_restore_orientation", None)
-            empty.empty_display_size = 0.25
-            scene.collection.objects.link(empty)
-            empty.matrix_world = target_matrix
-            empties.append(empty)
-
-            # Step 3: parent object to empty, preserving current world transform
-            obj.parent = empty
-            obj.matrix_parent_inverse = empty.matrix_world.inverted()
-
-            # Step 4: restore/clear the empty's rotation
-            if self.clear_rotation_on_align:
-                empty.rotation_euler = (0.0, 0.0, 0.0)
-                log.debug(f"Cleared rotation for {obj.name} via empty pivot")
-            else:
-                log.debug(f"Keeping current alignment for {obj.name}")
-
-            if self.origin_to_selection:
-                context.view_layer.update()
-                new_local_median = obj.matrix_world.inverted() @ world_median
-                delta = Matrix.Translation(-new_local_median)
-                bmesh.ops.transform(bm, matrix=delta, verts=bm.verts)
-                bmesh.update_edit_mesh(obj.data)
-                obj.matrix_world = obj.matrix_world @ Matrix.Translation(new_local_median)
-
-            if not self.keep_empty:
-                baked_world = obj.matrix_world.copy()
-                obj.parent = None
-                obj.matrix_basis = baked_world
-
-        if not self.keep_empty:
-            for e in empties:
-                bpy.data.objects.remove(e, do_unlink=True)
-
-        view_layer.objects.active = orig_active
-        scene.cursor.matrix = orig_cursor_matrix
-
-        msg = "No mesh objects in Edit Mode."
+        msg = f"Oriented {done} object(s) from selection."
         log.info(msg)
         self.report({"INFO"}, msg)
         return {"FINISHED"}
