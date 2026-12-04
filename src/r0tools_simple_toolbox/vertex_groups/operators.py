@@ -52,7 +52,7 @@ class SimpleToolbox_OT_VertexGroupsModal(bpy.types.Operator):
 
 
 class SimpleToolbox_OT_VgroupsAddPopup(bpy.types.Operator):
-    bl_idname = "r0tools.vgrups_add_popup"
+    bl_idname = "r0tools.vgroups_add_popup"
     bl_label = "Add Vertex Group"
     bl_description = "Adds a named Vertex Group to all selected objects"
     bl_options = {"REGISTER", "UNDO"}
@@ -96,7 +96,7 @@ class SimpleToolbox_OT_VgroupsAddPopup(bpy.types.Operator):
 
 
 class SimpleToolbox_OT_VgroupsRefresh(bpy.types.Operator):
-    bl_idname = "r0tools.vgrups_refresh"
+    bl_idname = "r0tools.vgroups_refresh"
     bl_label = "Refresh"
     bl_description = "Refresh vertex groups"
     bl_options = {"REGISTER", "UNDO"}
@@ -114,8 +114,8 @@ class SimpleToolbox_OT_VgroupsRefresh(bpy.types.Operator):
 
 
 class SimpleToolbox_OT_VgroupsRemoveHighlighted(bpy.types.Operator):
-    bl_idname = "r0tools.vgrups_remove_highlighted"
-    bl_label = "Remove Highlighted Vertex Group. Respects locks an dwill not override them."
+    bl_idname = "r0tools.vgroups_remove_highlighted"
+    bl_label = "Remove Highlighted Vertex Group. Respects locks and will not override them."
     bl_description = "Removes the currently highlighted Vertex Group in the list."
     bl_options = {"REGISTER", "UNDO"}
 

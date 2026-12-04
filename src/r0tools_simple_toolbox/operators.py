@@ -1735,7 +1735,7 @@ class SimpleToolbox_OT_ClearAxisSharpEdgesX(bpy.types.Operator):
 
 
 class SimpleToolbox_OT_ClearAxisSharpEdgesY(bpy.types.Operator):
-    bl_label = "Clear Sharp X"
+    bl_label = "Clear Sharp Y"
     bl_idname = "r0tools.clear_sharp_axis_y"
     bl_description = "Clears sharp edges along the Y axis"
     bl_options = {"REGISTER", "UNDO"}
@@ -1859,7 +1859,7 @@ class SimpleToolbox_OT_UVCheckIslandThresholds(bpy.types.Operator):
 
 
 class SimpleToolbox_OT_ClearAxisSharpEdgesZ(bpy.types.Operator):
-    bl_label = "Clear Sharp X"
+    bl_label = "Clear Sharp Z"
     bl_idname = "r0tools.clear_sharp_axis_z"
     bl_description = "Clears sharp edges along the Z axis (XY plane)"
     bl_options = {"REGISTER", "UNDO"}

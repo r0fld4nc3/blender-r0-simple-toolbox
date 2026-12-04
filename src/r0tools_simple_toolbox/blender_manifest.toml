@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 id = "r0tools_simple_toolbox"
 version = "0.5.7"
 name = "r0Tools - Simple Toolbox"
-tagline = "General workflow utitlies"
+tagline = "General workflow utilities"
 maintainer = "https://github.com/r0fld4nc3"
 # Supported types: "add-on", "theme"
 type = "add-on"
@@ -14,7 +14,7 @@ website = "https://github.com/r0fld4nc3/blender-r0-simple-toolbox"
 # # https://docs.blender.org/manual/en/dev/advanced/extensions/tags.html
 tags = ["3D View", "Modeling", "Mesh", "Object", "Pipeline"]
 
-blender_version_min = "4.2.5"
+blender_version_min = "4.5.0"
 
 # License conforming to https://spdx.org/licenses/ (use "SPDX: prefix)
 # # https://docs.blender.org/manual/en/dev/advanced/extensions/licenses.html

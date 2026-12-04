@@ -412,9 +412,3 @@ def unregister():
     for cls in classes:
         log.info(f"Unregister {cls.__name__}")
         bpy.utils.unregister_class(cls)
-
-
-def unregister():
-    for cls in classes:
-        log.info(f"Unregister {cls.__name__}")
-        bpy.utils.unregister_class(cls)
