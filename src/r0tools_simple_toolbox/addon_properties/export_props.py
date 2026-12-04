@@ -157,7 +157,7 @@ class r0SimpleToolbox_PG_FBXExportSettings(bpy.types.PropertyGroup):
             ("LINEAR", "Linear", "Export colors in linear color space"),
             ("SRGB", "sRGB", "Export colors in sRGB color space"),
         ],
-        default="SRGB",  # TODO: Consider exporting as sRGB? Seems like it maps better? Test.
+        default="SRGB",
     )  # type: ignore
 
     prioritize_active_color: BoolProperty(
@@ -233,10 +233,6 @@ class r0SimpleToolbox_PG_FBXExportSettings(bpy.types.PropertyGroup):
     )  # type: ignore
 
     # Animation settings
-    export_animation: BoolProperty(
-        name="Animation", description="Export keyframe animation", default=False
-    )  # type: ignore
-
     bake_anim: BoolProperty(name="Baked Animation", description="Export baked animation", default=False)  # type: ignore
 
     bake_anim_use_all_bones: BoolProperty(
@@ -361,6 +357,21 @@ class r0SimpleToolbox_PG_ObjectSetName(bpy.types.PropertyGroup):
     )  # type: ignore
 
 
+def _seed_override_from_global(self, context):
+    if not self.use_custom_fbx_settings or self.fbx_override_seeded:
+        return
+
+    source = u.get_addon_prefs().export_settings_global_fbx
+    target = self.export_settings_fbx
+
+    for prop in source.bl_rna.properties:
+        if prop.identifier == "rna_type" or prop.is_readonly:
+            continue
+        setattr(target, prop.identifier, getattr(source, prop.identifier))
+
+    self.fbx_override_seeded = True
+
+
 class r0SimpleToolbox_PG_ExportEntryItem(bpy.types.PropertyGroup):
     """Property representing an entry in the Export List"""
 
@@ -385,6 +396,12 @@ class r0SimpleToolbox_PG_ExportEntryItem(bpy.types.PropertyGroup):
 
     export_individual_objects: BoolProperty(
         name="Individual Export", description="Export each object separately in the selection", default=False
+    )  # type: ignore
+
+    individual_at_origin: BoolProperty(
+        name="Move to Origin",
+        description="Individual Export: move each object to the world origin for its own file. Rotation and scale are kept.",
+        default=False,
     )  # type: ignore
 
     object_sets_names: CollectionProperty(
@@ -415,9 +432,13 @@ class r0SimpleToolbox_PG_ExportEntryItem(bpy.types.PropertyGroup):
 
     is_global_settings_fbx_expanded: BoolProperty(name="FBX", description="Unfold/Collapse section for Global FBX Export Settings", default=False)  # type: ignore
 
-    use_custom_fbx_settings: BoolProperty(name="Override Global Settings", description="Override global FBX export settings", default=False)  # type: ignore
+    use_custom_fbx_settings: BoolProperty(name="Override Global Settings", description="Override global FBX export settings", default=False, update=_seed_override_from_global)  # type: ignore
+
+    fbx_override_seeded: BoolProperty(default=False, options={"HIDDEN"})  # type: ignore
 
     export_settings_fbx: PointerProperty(type=r0SimpleToolbox_PG_FBXExportSettings, name="FBX Export Settings", description="FBX Settings for this entry")  # type: ignore
+
+    fbx_preset: StringProperty(name="Linked FBX Preset", description="Blender FBX export preset read on every export. Takes priority over Global and Override settings", default="")  # type: ignore
 
     def get_selected_object_sets(self):
         """Return a list of selected object set names"""
@@ -468,8 +489,9 @@ class R0PROP_UL_ExportSetsList(bpy.types.UIList):
                 )
 
             # Uses custom export settings
-            if item.use_custom_fbx_settings:
-                header_row.label(text="", icon="PREFERENCES")
+            if item.fbx_preset or item.use_custom_fbx_settings:
+                _icon = "PRESET" if item.fbx_preset else "PREFERENCES"
+                header_row.label(text="", icon=_icon)
 
             # Uses Object Sets
             if item.enum_export_source == "OBJECT_SETS":

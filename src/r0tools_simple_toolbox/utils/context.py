@@ -1,4 +1,5 @@
 import logging
+from contextlib import contextmanager
 from pathlib import Path
 
 import bpy
@@ -255,19 +256,62 @@ def get_depsgraph_is_updated_transform() -> bool:
     return False
 
 
-def is_viewport_local() -> bool:
-    area = next(a for a in bpy.context.screen.areas if a.type == "VIEW_3D")
-    space = area.spaces.active
-    if space.local_view:
-        return True
+def get_view3d_area(context: bpy.types.Context = None):
+    """Returns the 3D View the operator runs in, else the first one on screen, else None."""
+    context = context or bpy.context
+    if context.area and context.area.type == "VIEW_3D":
+        return context.area
 
-    return False
+    if not context.screen:
+        return None
+
+    return next((a for a in context.screen.areas if a.type == "VIEW_3D"), None)
 
 
-def toggle_viewport_local_mode():
-    area = next(a for a in bpy.context.screen.areas if a.type == "VIEW_3D")
-    with bpy.context.temp_override(area=area):
+@contextmanager
+def suspend_local_view(context: bpy.types.Context = None):
+    """
+    Leave local view for the duration of the block, then re-enter with the same objects that were isolated before.
+    Selection and active object are preserved.
+    """
+    context = context or bpy.context
+    area = get_view3d_area(context)
+    space = area.spaces.active if area else None
+
+    if not space or not space.local_view:
+        yield
+        return
+
+    region = next((r for r in area.regions if r.type == "WINDOW"), None)
+    view_layer = context.view_layer
+
+    # Remember what was in local view, by name in case objects are removed
+    local_names = {o.name for o in view_layer.objects if o.local_view_get(space)}
+
+    with context.temp_override(area=area, region=region):
         bpy.ops.view3d.localview(frame_selected=False)
+
+    try:
+        yield
+    finally:
+        # Snapshot the selection to give back
+        selected_names = {o.name for o in view_layer.objects if o.select_get()}
+        active = view_layer.objects.active
+
+        # Select exactly the previous local view members
+        for o in view_layer.objects:
+            o.select_set(o.name in local_names)
+
+        try:
+            with context.temp_override(area=area, region=region):
+                bpy.ops.view3d.localview(frame_selected=False)
+        except RuntimeError as e:
+            log.warning(f"Could not restore local view: {e}")
+
+        # Restore selection
+        for o in view_layer.objects:
+            o.select_set(o.name in selected_names)
+        view_layer.objects.active = active
 
 
 def get_uvmap_size_x():

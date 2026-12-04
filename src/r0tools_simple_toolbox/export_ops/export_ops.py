@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 import bpy
 
@@ -27,7 +28,7 @@ def get_active_export_set_index() -> int:
 def get_export_set_at_index(index: int):
     export_sets = get_export_sets()
 
-    if index < get_export_sets_count():
+    if 0 <= index < get_export_sets_count():
         return export_sets[index]
 
     return None
@@ -45,6 +46,40 @@ def set_active_export_set_index(index: int):
 
     if index < get_export_sets_count():
         addon_export_sets_props.active_index = index
+
+
+def move_export_set(index: int, direction: str) -> int | None:
+    """Move and export set one setup 'UP' or 'DOWN'. Returns its new index, or None."""
+    count = get_export_sets_count()
+    target = index - 1 if direction == "UP" else index + 1
+
+    if not (0 <= index < count and 0 <= target < count):
+        return None
+
+    get_export_sets().move(index, target)
+    return target
+
+
+def duplicate_export_set_at_index(index: int) -> int | None:
+    """Duplicate an export set and place the copy right below it. Returns the copy's index, or None."""
+    export_sets = get_export_sets()
+
+    if get_export_set_at_index(index) is None:
+        return None
+
+    new_set = export_sets.add()
+
+    # add() can reallocate the collection. Fetch the source again after
+    source = export_sets[index]
+
+    # export_path_absolute is calculated from export_path, so it does not need copying
+    u.copy_property_group(source, new_set, skip={"export_path_absolute"})
+    new_set.name = f"{source.name} Copy" if source.name else "New Copy"
+
+    new_index = index + 1
+    export_sets.move(len(export_sets) - 1, new_index)
+
+    return new_index
 
 
 def get_export_set_name_at_index(index: int) -> str:
@@ -82,8 +117,11 @@ def draw_quick_export_sets_uilist(layout, context):
     from .operators import (
         SimpleToolbox_OT_AddExportSet,
         SimpleToolbox_OT_BatchExportObjects,
+        SimpleToolbox_OT_DuplicateExportSet,
+        SimpleToolbox_OT_MoveExportSet,
         SimpleToolbox_OT_RemoveExportSet,
         SimpleToolbox_OT_SelectPath,
+        SimpleToolbox_OT_ToggleBatchAll,
     )
 
     path_row_height_scale = 1.2
@@ -103,7 +141,14 @@ def draw_quick_export_sets_uilist(layout, context):
     global_settings_btn_row.scale_y = path_row_height_scale
 
     if addon_export_props.show_edit_global_fbx_export_settings:
-        draw_fbx_export_settings(layout, addon_prefs.export_settings_global_fbx)
+        global_box = layout.box()
+
+        global_preset_row = global_box.row(align=True)
+        global_preset_row.menu("R0TOOLS_MT_fbx_presets_global", text="Load FBX Preset", icon="PRESET")
+        reset_op = global_preset_row.operator("r0tools.fbx_settings_reset_blender_defaults", text="", icon="LOOP_BACK")
+        reset_op.target = "GLOBAL"
+
+        draw_fbx_export_settings(global_box, addon_prefs.export_settings_global_fbx)
 
     # Export Sets Row Number Slider
     row = layout.row()
@@ -128,8 +173,15 @@ def draw_quick_export_sets_uilist(layout, context):
         rows=addon_export_props.export_sets_list_rows,
     )
 
-    batch_export_row = col_left.row()
+    batch_export_row = col_left.row(align=True)
     batch_export_row.operator(SimpleToolbox_OT_BatchExportObjects.bl_idname, icon="EXPORT")
+
+    all_ticked = bool(len(addon_export_props.export_sets)) and all(
+        s.consider_batch_export for s in addon_export_props.export_sets
+    )
+    batch_export_row.operator(
+        SimpleToolbox_OT_ToggleBatchAll.bl_idname, text="", icon="CHECKBOX_HLT" if all_ticked else "CHECKBOX_DEHLT"
+    )
 
     # Right side - Buttons
     col_right = row.column(align=True)
@@ -137,6 +189,15 @@ def draw_quick_export_sets_uilist(layout, context):
     col_right.scale_x = addon_prefs.OPERATOR_COLUMN_SIZE_X
     col_right.operator(SimpleToolbox_OT_AddExportSet.bl_idname, text="+")
     col_right.operator(SimpleToolbox_OT_RemoveExportSet.bl_idname, text="-")
+    col_right.separator()
+    col_right.operator(SimpleToolbox_OT_DuplicateExportSet.bl_idname, text="", icon="DUPLICATE")
+
+    col_right.separator()
+    move_up = col_right.operator(SimpleToolbox_OT_MoveExportSet.bl_idname, text="", icon="TRIA_UP")
+    move_up.direction = "UP"
+
+    move_down = col_right.operator(SimpleToolbox_OT_MoveExportSet.bl_idname, text="", icon="TRIA_DOWN")
+    move_down.direction = "DOWN"
 
     # Selected Export Set Options
     active_index = get_active_export_set_index()
@@ -160,6 +221,10 @@ def draw_quick_export_sets_uilist(layout, context):
     # Export Individual Objects
     export_sources_row.prop(export_item, "export_individual_objects", text="", icon="EVENT_NDOF_BUTTON_1")
 
+    origin_sub = export_sources_row.row(align=True)
+    origin_sub.enabled = export_item.export_individual_objects
+    origin_sub.prop(export_item, "individual_at_origin", text="", icon="OBJECT_ORIGIN")
+
     # Export Path
     path_row = layout.row(align=True)
 
@@ -171,6 +236,15 @@ def draw_quick_export_sets_uilist(layout, context):
     path_row.prop(export_item, "export_path_absolute", text="")
     op = path_row.operator(SimpleToolbox_OT_SelectPath.bl_idname, text="", icon="FILE_FOLDER")
     op.index = active_index
+
+    if export_item.export_path_absolute:
+        export_dir = Path(export_item.export_path_absolute).parent
+
+        path_row.separator(factor=0.5)
+        open_sub = path_row.row(align=True)
+        open_sub.enabled = export_dir.exists()
+        open_op = open_sub.operator("wm.path_open", text="", icon="FOLDER_REDIRECT")
+        open_op.filepath = str(export_dir)
 
     options_panel_header, options_panel = layout.panel("simpletoolbox_pt_export_options", default_closed=False)
     if options_panel_header:
@@ -239,15 +313,47 @@ def draw_quick_export_sets_uilist(layout, context):
             "simpletoolbox_pt_export_fbx_settings", default_closed=True
         )
         if custom_fbx_settings_header:
-            custom_fbx_settings_header.label(text="FBX Settings Override")
+            custom_fbx_settings_header.label(text="FBX Settings")
 
         if custom_fbx_settings_panel:
-            checkbox_row = custom_fbx_settings_panel.row()
+            from .fbx_presets import (
+                SimpleToolbox_OT_FBXPresetUnlink,
+                SimpleToolbox_OT_FBXResetToBlenderDefaults,
+                find_fbx_preset,
+                preset_display_name,
+            )
+
+            # Linked preset (read on every export)
+            link_row = custom_fbx_settings_panel.row(align=True)
+            link_row.label(text="Linked Preset")
+            linked = export_item.fbx_preset
+            if linked and not find_fbx_preset(linked):
+                link_row.alert = True
+            link_row.menu(
+                "R0TOOLS_MT_fbx_presets_link",
+                text=preset_display_name(linked) if linked else "None",
+                icon="LINKED" if linked else "UNLINKED",
+            )
+            if linked:
+                link_row.operator(SimpleToolbox_OT_FBXPresetUnlink.bl_idname, text="", icon="X")
+
+            # Override settings are ignored while a preset is linked
+            settings_col = custom_fbx_settings_panel.column()
+            settings_col.enabled = not linked
+
+            checkbox_row = settings_col.row()
             checkbox_row.alignment = "RIGHT"
             checkbox_row.prop(export_item, "use_custom_fbx_settings")
+
             if export_item.use_custom_fbx_settings:
-                settings_row = custom_fbx_settings_panel.row()
-                draw_fbx_export_settings(settings_row, export_item.export_settings_fbx)
+                set_preset_row = settings_col.row(align=True)
+                set_preset_row.menu("R0TOOLS_MT_fbx_presets_set", text="Load FBX Preset", icon="PRESET")
+                reset_op = set_preset_row.operator(
+                    SimpleToolbox_OT_FBXResetToBlenderDefaults.bl_idname, text="", icon="LOOP_BACK"
+                )
+                reset_op.target = "ACTIVE_SET"
+
+                draw_fbx_export_settings(settings_col, export_item.export_settings_fbx)
 
 
 def draw_fbx_export_settings(layout, settings):
@@ -264,6 +370,7 @@ def draw_fbx_export_settings(layout, settings):
     row = box.row()
     col = row.column()
 
+    """
     prop_row = col.split(factor=split_factor)
     prop_row.alignment = "RIGHT"
     prop_row.label(text="Limit to")
@@ -280,6 +387,7 @@ def draw_fbx_export_settings(layout, settings):
     prop_row.prop(settings, "use_active_collection")
     if settings.use_active_collection:
         prop_row.prop(settings, "collection", text="")
+    """
 
     prop_row = col.split(factor=split_factor)
     prop_row.alignment = "RIGHT"
@@ -359,6 +467,13 @@ def draw_fbx_export_settings(layout, settings):
     prop_row.alignment = "RIGHT"
     prop_row.label(text="")  # Spacer
     prop_row.prop(settings, "use_mesh_modifiers")
+
+    prop_row = col.split(factor=split_factor)
+    prop_row.alignment = "RIGHT"
+    prop_row.label(text="")  # Spacer
+    sub = prop_row.row()
+    sub.enabled = settings.use_mesh_modifiers
+    sub.prop(settings, "use_mesh_modifiers_render")
 
     prop_row = col.split(factor=split_factor)
     prop_row.alignment = "RIGHT"

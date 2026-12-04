@@ -2,7 +2,13 @@ import logging
 from pathlib import Path
 
 import bpy
-from bpy.props import BoolProperty, FloatVectorProperty, IntProperty, StringProperty
+from bpy.props import (
+    BoolProperty,
+    EnumProperty,
+    FloatVectorProperty,
+    IntProperty,
+    StringProperty,
+)
 
 from .. import utils as u
 from .export_ops import *
@@ -142,6 +148,80 @@ class SimpleToolbox_OT_RemoveExportSet(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class SimpleToolbox_OT_DuplicateExportSet(bpy.types.Operator):
+    bl_label = "Duplicate"
+    bl_idname = "r0tools.export_sets_duplicate"
+    bl_description = "Duplicate the active Export Set with all its settings, placing the copy below it"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return get_export_set_at_index(get_active_export_set_index()) is not None
+
+    def execute(self, context):
+        index = get_active_export_set_index()
+        new_index = duplicate_export_set_at_index(index)
+
+        if new_index is None:
+            return {"CANCELLED"}
+
+        set_active_export_set_index(new_index)
+        msg: str = f"Duplicated Export Set: {get_export_set_name_at_index(new_index) or new_index + 1}"
+        log.info(msg)
+        self.report({"INFO"}, msg)
+
+        return {"FINISHED"}
+
+
+class SimpleToolbox_OT_MoveExportSet(bpy.types.Operator):
+    bl_label = "Move"
+    bl_idname = "r0tools.export_sets_move"
+    bl_description = "Move the active Export Set up or down in the list"
+    bl_options = {"REGISTER", "UNDO"}
+
+    direction: EnumProperty(
+        name="Direction",
+        items=[
+            ("UP", "Up", "Move the Export Set Up"),
+            ("DOWN", "Down", "Move the Export Set Down"),
+        ],
+        default="UP",
+    )  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return get_export_sets_count() > 1
+
+    def execute(self, context):
+        new_index = move_export_set(get_active_export_set_index(), self.direction)
+
+        if new_index is None:
+            return {"CANCELLED"}
+
+        set_active_export_set_index(new_index)
+        return {"FINISHED"}
+
+
+class SimpleToolbox_OT_ToggleBatchAll(bpy.types.Operator):
+    bl_label = "Toggle Batch"
+    bl_idname = "r0tools.export_sets_toggle_batch_all"
+    bl_description = "Tick Batch on every Export Set, or untick all if they are all ticked"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return get_export_sets_count() > 0
+
+    def execute(self, context):
+        export_sets = get_export_sets()
+        new_state = not all(s.consider_batch_export for s in export_sets)
+
+        for export_set in export_sets:
+            export_set.consider_batch_export = new_state
+
+        return {"FINISHED"}
+
+
 class SimpleToolbox_OT_RenameExportSet(bpy.types.Operator):
     bl_label = "Rename"
     bl_idname = "r0tools.rename_export_set"
@@ -235,16 +315,25 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
         return context.mode in [u.OBJECT_MODES.OBJECT]
 
     def execute(self, context):
+        with u.suspend_local_view(context):
+            return self._export(context)
+
+    def _export(self, context):
         # Get the export settings
         addon_prefs = u.get_addon_prefs()
 
         settings = addon_prefs.export_settings_global_fbx
 
         export_item = get_export_set_at_index(self.export_entry_index)
-        if export_item:
-            # Uses custom FBX settings?
-            if export_item.use_custom_fbx_settings:
-                settings = export_item.export_settings_fbx
+        if export_item is None:
+            msg = f"Invalid export set index: {self.export_entry_index}"
+            log.error(msg)
+            self.report({"ERROR"}, msg)
+            return {"CANCELLED"}
+
+        # Uses custom FBX settings?
+        if export_item.use_custom_fbx_settings:
+            settings = export_item.export_settings_fbx
 
         # Indiviual export for this item?
         self.export_individual_objects = export_item.export_individual_objects
@@ -257,10 +346,6 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
         states_modified = []
         objects_to_export: set = set()
 
-        viewport_was_local = u.is_viewport_local()
-        if viewport_was_local:
-            u.toggle_viewport_local_mode()
-
         log.info(f"Original active: {original_active}")
 
         try:
@@ -270,9 +355,9 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
 
             if export_source == "OBJECT_SETS":
                 if not self.object_set_names:
-                    _msg: str = "No object set names provided"
-                    self.report({"WARNING"}, _msg)
-                    log.warning(_msg)
+                    msg: str = "No object set names provided"
+                    self.report({"WARNING"}, msg)
+                    log.warning(msg)
                     return {"CANCELLED"}
 
                 object_set_names_list = [name.strip() for name in self.object_set_names.split(",") if name.strip()]
@@ -288,31 +373,31 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
                             objects_to_export.add(obj)
 
                 if not objects_to_export:
-                    _msg: str = "No objects found in specified object sets"
-                    self.report({"WARNING"}, _msg)
-                    log.warning(_msg)
+                    msg: str = "No objects found in specified object sets"
+                    self.report({"WARNING"}, msg)
+                    log.warning(msg)
                     return {"CANCELLED"}
 
             elif export_source == "COLLECTION":
                 target_collection = export_item.export_collection_ptr
                 if not target_collection:
-                    _msg: str = "No collection selection for export"
-                    self.report({"WARNING"}, _msg)
-                    log.warning(_msg)
+                    msg: str = "No collection selection for export"
+                    self.report({"WARNING"}, msg)
+                    log.warning(msg)
                     return {"CANCELLED"}
 
                 objects_to_export = u.get_objects_in_collection(target_collection)
 
                 if not objects_to_export:
-                    _msg: str = f"Collection '{target_collection.name}' is empty"
-                    self.report({"WARNING"}, _msg)
-                    log.warning(_msg)
+                    msg: str = f"Collection '{target_collection.name}' is empty"
+                    self.report({"WARNING"}, msg)
+                    log.warning(msg)
                     return {"CANCELLED"}
 
             else:  # SELECTION
                 if not original_selection:
-                    _msg: str = "No obnjects selected for export"
-                    self.report({"WARNING"}, _msg)
+                    msg: str = "No objects selected for export"
+                    self.report({"WARNING"}, msg)
                     return {"CANCELLED"}
                 objects_to_export = set(original_selection)
 
@@ -323,18 +408,34 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
             u.deselect_all()
 
             if export_item.export_at_frame:
-                u.get_scene().frame_current = export_item.export_frame
+                u.get_scene().frame_set(export_item.export_frame)
 
             for obj in objects_to_export:
                 states_modified.extend(u.unhide_object_and_collections(obj))
                 u.select_object(obj, add=True, set_active=True)
 
+            view_layer_objects = context.view_layer.objects
+            skipped = sorted(
+                o.name for o in objects_to_export if o.name not in view_layer_objects or not o.select_get()
+            )
+            if skipped:
+                shown = ", ".join(skipped[:5]) + ("..." if len(skipped) > 5 else "")
+                self.report({"WARNING"}, f"Skipped {len(skipped)} hidden or excluded objects: {shown}")
+                objects_to_export = {o for o in objects_to_export if o.name not in skipped}
+
+                # Stop when nothing to export
+                if not objects_to_export:
+                    msg: str = "Nothing to export: all objects are hidden or excluded"
+                    self.report({"WARNING"}, msg)
+                    log.warning(msg)
+                    return {"CANCELLED"}
+
             # Resolve export path
             raw_path = export_item.export_path
             if not raw_path:
-                _msg: str = "No export path defined"
-                self.report({"WARNING"}, _msg)
-                log.warning(_msg)
+                msg: str = "No export path defined"
+                self.report({"WARNING"}, msg)
+                log.warning(msg)
                 return {"CANCELLED"}
 
             export_path = Path(u.to_absolute_path(raw_path))
@@ -348,13 +449,13 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
             if not directory.exists():
                 if self.mkdirs_if_not_exist:
                     directory.mkdir(parents=True, exist_ok=True)
-                    _msg = f"Created directory: {directory}"
-                    self.report({"INFO"}, _msg)
-                    log.info(_msg)
+                    msg = f"Created directory: {directory}"
+                    self.report({"INFO"}, msg)
+                    log.info(msg)
                 else:
-                    _msg: str = f"Export directory does not exist: {directory}"
-                    self.report({"ERROR"}, _msg)
-                    log.error(_msg)
+                    msg: str = f"Export directory does not exist: {directory}"
+                    self.report({"ERROR"}, msg)
+                    log.error(msg)
                     return {"CANCELLED"}
 
             # Handle Export
@@ -364,8 +465,8 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
                 "filter_glob": "*.fbx",
                 # "use_selection": settings.use_selection,
                 "use_visible": settings.use_visible,
-                "use_active_collection": settings.use_active_collection,
-                "collection": settings.collection,
+                "use_active_collection": False,
+                "collection": "",
                 "global_scale": settings.global_scale,
                 "apply_unit_scale": settings.apply_unit_scale,
                 "apply_scale_options": settings.apply_scale_options,
@@ -388,7 +489,7 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
                 "use_armature_deform_only": settings.use_armature_deform_only,
                 "armature_nodetype": settings.armature_nodetype,
                 # Use main toggle to handle properties
-                "bake_anim": settings.export_animation and settings.bake_anim,
+                "bake_anim": settings.bake_anim,
                 "bake_anim_use_all_bones": settings.bake_anim_use_all_bones and settings.bake_anim,
                 "bake_anim_use_nla_strips": settings.bake_anim_use_nla_strips and settings.bake_anim,
                 "bake_anim_use_all_actions": settings.bake_anim_use_all_actions and settings.bake_anim,
@@ -397,14 +498,29 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
                 "bake_anim_simplify_factor": settings.bake_anim_simplify_factor,
                 "path_mode": settings.path_mode,
                 "embed_textures": settings.embed_textures,
-                "batch_mode": settings.batch_mode,
+                "batch_mode": "OFF",
                 "use_batch_own_dir": settings.use_batch_own_dir,
                 "use_metadata": settings.use_metadata,
                 "axis_forward": settings.axis_forward,
                 "axis_up": settings.axis_up,
             }
 
+            # Linked Blender FBX preset takes precedence over Global and Override settings
+            if export_item.fbx_preset:
+                from .fbx_presets import fbx_kwargs_from_preset, find_fbx_preset
+
+                preset_path = find_fbx_preset(export_item.fbx_preset)
+                if not preset_path:
+                    _msg: str = f"Linked FBX preset '{export_item.fbx_preset}' not found"
+                    log.error(_msg)
+                    self.report({"ERROR"}, _msg)
+                    return {"CANCELLED"}
+
+                fbx_kwargs.update(fbx_kwargs_from_preset(preset_path))
+
             if self.export_individual_objects:
+                exported_count = 0
+
                 for obj in objects_to_export:
                     u.deselect_all()
                     u.select_object(obj, set_active=True)
@@ -412,16 +528,36 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
                     safe_name = u.sanitize_filename(obj.name)
                     individual_path = directory / f"{safe_name}.fbx"
 
-                    bpy.ops.export_scene.fbx(filepath=str(individual_path), use_selection=True, **fbx_kwargs)
+                    original_matrix = obj.matrix_world.copy()
+                    if export_item.individual_at_origin:
+                        at_origin = original_matrix.copy()
+                        at_origin.translation = (0.0, 0.0, 0.0)
+                        obj.matrix_world = at_origin
+                        context.view_layer.update()
+
+                    try:
+                        result = bpy.ops.export_scene.fbx(
+                            filepath=str(individual_path), use_selection=True, **fbx_kwargs
+                        )
+                    finally:
+                        if export_item.individual_at_origin:
+                            obj.matrix_world = original_matrix
+                            context.view_layer.update()
+
+                    if result == {"FINISHED"}:
+                        exported_count += 1
+
+                msg: str = f"Exported {exported_count} of {len(objects_to_export)} files to: {directory}"
             else:
                 bpy.ops.export_scene.fbx(filepath=str(export_path), use_selection=True, **fbx_kwargs)
 
-            _msg: str = f"Exported to: {export_path}"
-            self.report({"INFO"}, _msg)
-            log.info(_msg)
+                msg: str = f"Exported to: {export_path}"
+
+            self.report({"INFO"}, msg)
+            log.info(msg)
 
         finally:
-            u.get_scene().frame_current = original_timeline_frame
+            u.get_scene().frame_set(original_timeline_frame)
 
             # Restore original selection
             u.deselect_all()
@@ -433,9 +569,6 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
 
             # Restore original visibility state
             u.restore_visibility_state(states_modified)
-
-            if viewport_was_local:
-                u.toggle_viewport_local_mode()
 
         return {"FINISHED"}
 
@@ -465,11 +598,8 @@ class SimpleToolbox_OT_BatchExportObjects(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        export_sets = get_export_sets()
-        batch_sets = bool([export_set for export_set in export_sets if export_set.consider_batch_export])
-        batch_sets_export_paths = any(export_set for export_set in export_sets if export_set.export_path)
-
-        return context.mode in [u.OBJECT_MODES.OBJECT] and (batch_sets and batch_sets_export_paths)
+        batch_sets = [s for s in get_export_sets() if s.consider_batch_export and s.export_path]
+        return context.mode == u.OBJECT_MODES.OBJECT and bool(batch_sets)
 
     def execute(self, context):
         addon_export_props = u.get_addon_export_props()
@@ -477,49 +607,44 @@ class SimpleToolbox_OT_BatchExportObjects(bpy.types.Operator):
 
         batch = [(idx, export_set) for idx, export_set in enumerate(export_sets) if export_set.consider_batch_export]
 
-        exported = set()
-        failures = set()
+        # One entry per set: (display name, status)
+        results: list[tuple[str, str]] = []
 
-        viewport_was_local = u.is_viewport_local()
-        # TODO: Collect visible objects so when we isolate again
-        # they also remain visible
-        if viewport_was_local:
-            u.toggle_viewport_local_mode()
+        with u.suspend_local_view(context):
+            for index, export_set in batch:
+                display_name = export_set.name or f"Export Set {index + 1}"
 
-        for index, export_set in batch:
-            object_set_names = ",".join(export_set.get_selected_object_sets())
+                if not export_set.export_path:
+                    results.append((display_name, "NO_PATH"))
+                    continue
 
-            # Check if it has export directory
-            if not export_set.export_path:
-                failures.add(export_set.name)
-                self.report({"WARNING"}, f"Export Set '{export_set.name}' does not have export path")
-                continue
+                try:
+                    result = bpy.ops.r0tools.quick_export_objects(
+                        mkdirs_if_not_exist=addon_export_props.mkdirs_if_not_exist,
+                        object_set_names=",".join(export_set.get_selected_object_sets()),
+                        export_entry_index=index,
+                        export_individual_objects=self.export_individual_objects,
+                    )
+                    results.append((display_name, "EXPORTED" if result == {"FINISHED"} else "FAILED"))
+                except Exception as e:
+                    log.error(f"Batch export of '{display_name}' failed: {e}")
+                    results.append((display_name, "FAILED"))
 
-            try:
-                success = bpy.ops.r0tools.quick_export_objects(
-                    mkdirs_if_not_exist=addon_export_props.mkdirs_if_not_exist,
-                    object_set_names=object_set_names,
-                    export_entry_index=index,
-                    export_individual_objects=self.export_individual_objects,
-                )
-                if success in (True, {"FINISHED"}):
-                    exported.add(export_set.name)
-                else:
-                    failures.add(export_set.name)
-            except Exception as e:
-                log.error(e)
-                failures.add(export_set.name)
+        exported_count = sum(1 for _, status in results if status == "EXPORTED")
+        summary = f"Batch Export: {exported_count} of {len(results)} sets exported"
 
-        if viewport_was_local:
-            u.toggle_viewport_local_mode()
+        self.report({"INFO"} if exported_count == len(results) else {"WARNING"}, summary)
+        log.info(summary)
 
-        self.report({"INFO"}, f"Successfully exported {len(exported)} sets: {', '.join(exported)}")
+        if not bpy.app.background:
+            status_icons = {"EXPORTED": "CHECKMARK", "FAILED": "ERROR", "NO_PATH": "QUESTION"}
+            status_labels = {"EXPORTED": "", "FAILED": " (failed, see console)", "NO_PATH": " (no export path)"}
 
-        # If failures, show last for clarity
-        if failures:
-            self.report({"WARNING"}, f"Failed: {', '.join(failures)}")
+            def draw_summary(menu, _context):
+                for name, status in results:
+                    menu.layout.label(text=f"{name}{status_labels[status]}", icon=status_icons[status])
 
-            self.report({"WARNING"}, f"Unable to export {len(exported)} sets. See console for details.")
+            context.window_manager.popup_menu(draw_summary, title=summary, icon="EXPORT")
 
         return {"FINISHED"}
 
@@ -551,6 +676,9 @@ classes = [
     SimpleToolbox_OT_SelectPath,
     SimpleToolbox_OT_AddExportSet,
     SimpleToolbox_OT_RemoveExportSet,
+    SimpleToolbox_OT_DuplicateExportSet,
+    SimpleToolbox_OT_MoveExportSet,
+    SimpleToolbox_OT_ToggleBatchAll,
     SimpleToolbox_OT_RenameExportSet,
     SimpleToolbox_OT_ToggleObjectSetSelection,
     SimpleToolbox_OT_ExportObjects,
@@ -567,6 +695,6 @@ def register():
 
 
 def unregister():
-    for cls in classes:
+    for cls in reversed(classes):
         log.debug(f"Unregister {cls.__name__}")
         bpy.utils.unregister_class(cls)

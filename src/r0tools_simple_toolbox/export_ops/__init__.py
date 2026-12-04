@@ -10,6 +10,7 @@ log = logging.getLogger(__name__)
 # List of submodules, keep in sync with imports
 modules_load_order = (
     "operators",
+    "fbx_presets",
     "ui",
 )
 

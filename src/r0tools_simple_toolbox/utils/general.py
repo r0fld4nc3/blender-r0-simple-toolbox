@@ -249,6 +249,9 @@ def unhide_object_and_collections(obj: bpy.types.Object):
     # Get the view layer
     view_layer = bpy.context.view_layer
 
+    if obj.name not in view_layer.objects:
+        return modified
+
     # Check Object.hide_viewport (monitor icon)
     # NOTE: Will skip for now, as should be controlled by
     # a Property, such as "force_unhide_objects" so that
@@ -331,6 +334,32 @@ def restore_visibility_state(modified):
             item.hide_set(original_value)
         else:
             setattr(item, attr_name, original_value)
+
+
+def copy_property_group(source, target, skip: set[str] | None = None):
+    """
+    Recursively copy all properties from one PropertyGroup to another of the same type.
+    Handles nested PropertyGroups (PointerProperty) and CollectionProperty items.
+    ID pointers (a Collection) are shared, not copied.
+    """
+    skip = skip or set()
+
+    for prop in source.bl_rna.properties:
+        prop_id = prop.identifier
+        if prop_id == "rna_type" or prop_id in skip:
+            continue
+
+        value = getattr(source, prop_id)
+
+        if prop.type == "COLLECTION":
+            target_coll = getattr(target, prop_id)
+            target_coll.clear()
+            for item in value:
+                copy_property_group(item, target_coll.add())
+        elif isinstance(value, bpy.types.PropertyGroup):
+            copy_property_group(value, getattr(target, prop_id))
+        elif not prop.is_readonly:
+            setattr(target, prop_id, value)
 
 
 # Context manager for unhiding and restoring object and collection visibility

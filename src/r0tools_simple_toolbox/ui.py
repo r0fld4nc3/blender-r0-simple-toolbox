@@ -114,8 +114,7 @@ class r0Tools_PT_SimpleToolbox(bpy.types.Panel):
         categories_entries.prop(addon_props, "cat_show_object_sets_editor", text="", icon="MESH_CUBE")
         categories_entries.prop(addon_props, "cat_show_vertex_groups_editor", text="", icon="GROUP_VERTEX")
         categories_entries.prop(addon_props, "cat_show_edge_data_panel", text="", icon="EDGESEL")
-        if addon_prefs.experimental_features:
-            categories_entries.prop(addon_props, "cat_show_quick_export_panel", text="", icon="EXPORT")
+        categories_entries.prop(addon_props, "cat_show_quick_export_panel", text="", icon="EXPORT")
 
         # Right control region
         special_categories_row.prop(addon_prefs, "dev_tools", text="", icon="TOOL_SETTINGS")
