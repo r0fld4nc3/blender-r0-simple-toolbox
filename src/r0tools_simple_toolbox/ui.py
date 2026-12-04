@@ -27,6 +27,11 @@ def draw_subdivision_modifiers_section(layout, context):
     active_obj = u.get_active_object()
     has_selection = bool(u.get_selected_objects(context))
 
+    # Every row uses the same split factors, so the level sliders and
+    # Propagate buttons line up and keep the same width on every row
+    name_factor = 0.4
+    levels_factor = 0.4
+
     if active_obj is None or not active_obj:
         layout.label(text="Active object is None")
         return
@@ -41,20 +46,25 @@ def draw_subdivision_modifiers_section(layout, context):
         layout.label(text="No subdivision modifiers")
         return
 
+    # Rough check for  whether the longest name fits in the name column.
+    # If any name would be cut off, every name moves to its own line.
+    ui_scale = context.preferences.view.ui_scale
+    name_col_px = context.region.width * name_factor
+    char_px = 7 * ui_scale
+    longest_name = max(len(mod.name) for mod in subdiv_mods) + 1
+    stacked = longest_name * char_px > name_col_px
+
     for mod in subdiv_mods:
-        # Modifier name
-        mod_row = layout.row(align=True)
-        mod_row.alignment = "LEFT"
-        mod_row.ui_units_x = 6
-        mod_row.label(text=f"{mod.name}:")
+        if stacked:
+            layout.label(text=f"{mod.name}:")
+            controls = layout.split(factor=levels_factor, align=True)
+        else:
+            row = layout.split(factor=name_factor)
+            row.label(text=f"{mod.name}:")
+            controls = row.split(factor=levels_factor, align=True)
 
-        prop_row = mod_row.row(align=True)
-        prop_row.ui_units_x = 5
-        prop_row.prop(mod, "levels", text="")
-
-        propagate_row = mod_row.row()
-        propagate_row.ui_units_x = 10
-        op = propagate_row.operator(SimpleToolbox_OT_PropagateSubdivLevels.bl_idname, text="Propagate")
+        controls.prop(mod, "levels", text="")
+        op = controls.operator(SimpleToolbox_OT_PropagateSubdivLevels.bl_idname, text="Propagate")
         op.modifier_name = mod.name
         op.levels = mod.levels
 
