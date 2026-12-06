@@ -16,6 +16,10 @@ def object_supports_material_slots(obj: bpy.types.Object | None) -> bool:
 def can_duplicate_active_material(context: bpy.types.Context) -> bool:
     obj = u.get_active_object()
 
+    if not obj:
+        log.warning("No active object from active view layer.")
+        return False
+
     if not object_supports_material_slots(obj):
         log.warning(f"{obj.name} does not support material slots")
         return False
