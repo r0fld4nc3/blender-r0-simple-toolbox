@@ -1,0 +1,82 @@
+from .base import ExportFormat
+
+USD = ExportFormat(
+    key="usd",
+    enum_value=3,
+    label="Universal Scene Description",
+    short_label="USD",
+    description="Universal Scene Description (.usdc / .usda / .usd / .usdz)",
+    icon="FILE_3D",
+    operator="wm.usd_export",
+    selection_prop="selected_objects_only",
+    extensions=(".usdc", ".usda", ".usd", ".usdz"),
+    skip={"selected_objects_only", "collection"},
+    sections=(
+        (
+            "General",
+            (
+                "root_prim_path",
+                "visible_objects_only",
+                "evaluation_mode",
+                "export_custom_properties",
+                "custom_properties_namespace",
+                "author_blender_name",
+                "allow_unicode",
+            ),
+        ),
+        (
+            "Object Types",
+            (
+                "export_meshes",
+                "export_lights",
+                "export_cameras",
+                "export_curves",
+                "export_points",
+                "export_volumes",
+                "export_hair",
+            ),
+        ),
+        (
+            "Transform",
+            (
+                "convert_orientation",
+                "export_global_forward_selection",
+                "export_global_up_selection",
+                "convert_scene_units",
+                "meters_per_unit",
+                "xform_op_mode",
+                "merge_parent_xform",
+                "use_instancing",
+            ),
+        ),
+        (
+            "Geometry",
+            (
+                "export_uvmaps",
+                "rename_uvmaps",
+                "export_normals",
+                "export_mesh_colors",
+                "triangulate_meshes",
+                "quad_method",
+                "ngon_method",
+                "export_subdivision",
+            ),
+        ),
+        ("Rigging", ("export_armatures", "only_deform_bones", "export_shapekeys")),
+        (
+            "Materials",
+            (
+                "export_materials",
+                "generate_preview_surface",
+                "generate_materialx_network",
+                "convert_world_material",
+                "export_textures_mode",
+                "overwrite_textures",
+                "relative_paths",
+                "usdz_downscale_size",
+                "usdz_downscale_custom_size",
+            ),
+        ),
+        ("Animation", ("export_animation",)),
+    ),
+)

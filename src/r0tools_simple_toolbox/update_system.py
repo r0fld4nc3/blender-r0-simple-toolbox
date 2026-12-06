@@ -332,6 +332,10 @@ def on_load_post(_):
     u.refresh_object_sets_colours(None)
     u.migrate_export_paths_on_load()
 
+    from .export_ops.migrate import migrate_scenes
+
+    migrate_scenes()
+
 
 @bpy.app.handlers.persistent
 def on_save_pre(_):

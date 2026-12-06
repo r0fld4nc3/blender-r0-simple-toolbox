@@ -2,9 +2,9 @@ import logging
 
 import bpy
 
-from .. import utils as u
-from ..defines import ADDON_CATEGORY, ADDON_NAME_BARE, IDNAME_EXTRA
-from .operators import *
+from ... import utils as u
+from ...defines import ADDON_CATEGORY, ADDON_NAME_BARE, IDNAME_EXTRA
+from .draw import draw_quick_export_sets_uilist
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ class r0Tools_PT_SimpleToolboxQuickExportOps(bpy.types.Panel):
 
         layout.label(text="Quick Export (FBX)")
 
-        u.draw_quick_export_sets_uilist(layout, context)
+        draw_quick_export_sets_uilist(layout, context)
 
 
 classes = []

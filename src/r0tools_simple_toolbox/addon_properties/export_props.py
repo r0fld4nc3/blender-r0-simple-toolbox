@@ -13,7 +13,8 @@ from bpy.props import (  # type: ignore
 )
 
 from .. import utils as u
-from ..export_ops.export_ops import *
+from ..export_ops import formats
+from ..export_ops.entries import *
 
 log = logging.getLogger(__name__)
 
@@ -42,311 +43,6 @@ def _set_absolute_path(self, value):
     log.debug(f"Set relative path: {self.export_path}")
 
 
-class r0SimpleToolbox_PG_FBXExportSettings(bpy.types.PropertyGroup):
-    """FBX Export Settings that can be applied globally or per export entry"""
-
-    # Include section
-    use_selection: BoolProperty(
-        name="Selected Objects", description="Export selected and visible objects only", default=True
-    )  # type: ignore
-
-    use_visible: BoolProperty(
-        name="Visible Objects", description="Export visible objects only", default=True
-    )  # type: ignore
-
-    use_active_collection: BoolProperty(
-        name="Active Collection",
-        description="Export only objects from the active collection (and its children)",
-        default=False,
-    )  # type: ignore
-
-    collection: StringProperty(
-        name="Source Collection", description="Export only objects from this collection (and its children)", default=""
-    )  # type: ignore
-
-    # Object Types - all types from API
-    export_empty: BoolProperty(name="Empty", description="Export empty objects", default=False)  # type: ignore
-
-    export_camera: BoolProperty(name="Camera", description="Export camera objects", default=False)  # type: ignore
-
-    export_light: BoolProperty(name="Light", description="Export light objects", default=False)  # type: ignore
-
-    export_armature: BoolProperty(
-        name="Armature", description="Export armatures (WARNING: not supported in dupli/group instances)", default=True
-    )  # type: ignore
-
-    export_mesh: BoolProperty(name="Mesh", description="Export mesh objects", default=True)  # type: ignore
-
-    export_other: BoolProperty(
-        name="Other",
-        description="Export other geometry types, like curve, metaball, etc. (converted to meshes)",
-        default=True,
-    )  # type: ignore
-
-    # Transform
-    global_scale: FloatProperty(
-        name="Scale",
-        description="Scale all data (Some importers do not support scaled armatures!)",
-        default=1.0,
-        min=0.001,
-        max=1000.0,
-        soft_min=0.01,
-        soft_max=100.0,
-    )  # type: ignore
-
-    apply_scale_options: EnumProperty(
-        name="Apply Scalings",
-        description="How to apply custom and unit scale into FBX scale properties",
-        items=[
-            (
-                "FBX_SCALE_NONE",
-                "All Local",
-                "Apply custom scaling and units scaling to each object transformation, FBX scale remains at 1.0",
-            ),
-            (
-                "FBX_SCALE_UNITS",
-                "FBX Units Scale",
-                "Apply custom scaling to each object transformation, and units scaling to FBX scale",
-            ),
-            (
-                "FBX_SCALE_CUSTOM",
-                "FBX Custom Scale",
-                "Apply custom scaling to FBX scale, and units scaling to each object transformation",
-            ),
-            ("FBX_SCALE_ALL", "FBX All", "Apply custom scaling and units scaling to FBX scale"),
-        ],
-        default="FBX_SCALE_NONE",
-    )  # type: ignore
-
-    apply_unit_scale: BoolProperty(
-        name="Apply Unit", description="Take into account current Blender units settings", default=True
-    )  # type: ignore
-
-    use_space_transform: BoolProperty(name="Use Space Transform", description="", default=True)  # type: ignore
-
-    bake_space_transform: BoolProperty(
-        name="!EXPERIMENTAL! Apply Transform",
-        description="Bake space transform into object data (WARNING: experimental option, use at own risk, known issues with armatures/animations)",
-        default=False,
-    )  # type: ignore
-
-    use_mesh_modifiers: BoolProperty(
-        name="Apply Modifiers", description="Apply modifiers to mesh objects", default=True
-    )  # type: ignore
-
-    use_mesh_modifiers_render: BoolProperty(
-        name="Use Modifiers Render Setting", description="Use render settings when applying modifiers", default=False
-    )  # type: ignore
-
-    mesh_smooth_type: EnumProperty(
-        name="Smoothing",
-        description="Export smoothing information",
-        items=[
-            ("OFF", "Normals Only", "Export only normals"),
-            ("FACE", "Face", "Export face smoothing"),
-            ("EDGE", "Edge", "Export edge smoothing"),
-        ],
-        default="EDGE",
-    )  # type: ignore
-
-    colors_type: EnumProperty(
-        name="Vertex Colors",
-        description="Export vertex color attributes",
-        items=[
-            ("NONE", "None", "Do not export color attributes"),
-            ("LINEAR", "Linear", "Export colors in linear color space"),
-            ("SRGB", "sRGB", "Export colors in sRGB color space"),
-        ],
-        default="SRGB",
-    )  # type: ignore
-
-    prioritize_active_color: BoolProperty(
-        name="Prioritize Active Color", description="Make sure active color will be exported first", default=True
-    )  # type: ignore
-
-    use_subsurf: BoolProperty(
-        name="Export Subdivision Surface",
-        description="Export subdivision surface (uses last Catmull-Clark subdivision modifier)",
-        default=False,
-    )  # type: ignore
-
-    use_mesh_edges: BoolProperty(name="Loose Edges", description="Export loose edges", default=False)  # type: ignore
-
-    use_tspace: BoolProperty(
-        name="Tangent Space", description="Add binormal and tangent vectors", default=False
-    )  # type: ignore
-
-    use_triangles: BoolProperty(
-        name="Triangulate Faces", description="Convert all faces to triangles", default=False
-    )  # type: ignore
-
-    use_custom_props: BoolProperty(
-        name="Custom Properties", description="Export custom properties", default=False
-    )  # type: ignore
-
-    # Armature settings
-    add_leaf_bones: BoolProperty(
-        name="Add Leaf Bones", description="Add dummy leaf bones", default=False
-    )  # type: ignore
-
-    primary_bone_axis: EnumProperty(
-        name="Primary Bone Axis",
-        description="Primary bone axis",
-        items=[
-            ("X", "X Axis", ""),
-            ("Y", "Y Axis", ""),
-            ("Z", "Z Axis", ""),
-            ("-X", "-X Axis", ""),
-            ("-Y", "-Y Axis", ""),
-            ("-Z", "-Z Axis", ""),
-        ],
-        default="Y",
-    )  # type: ignore
-
-    secondary_bone_axis: EnumProperty(
-        name="Secondary Bone Axis",
-        description="Secondary bone axis",
-        items=[
-            ("X", "X Axis", ""),
-            ("Y", "Y Axis", ""),
-            ("Z", "Z Axis", ""),
-            ("-X", "-X Axis", ""),
-            ("-Y", "-Y Axis", ""),
-            ("-Z", "-Z Axis", ""),
-        ],
-        default="X",
-    )  # type: ignore
-
-    use_armature_deform_only: BoolProperty(
-        name="Only Deform Bones", description="Only export deform bones", default=False
-    )  # type: ignore
-
-    armature_nodetype: EnumProperty(
-        name="Armature FBXNode Type",
-        description="FBX node type for armatures",
-        items=[
-            ("NULL", "Null", ""),
-            ("ROOT", "Root", ""),
-            ("LIMBNODE", "LimbNode", ""),
-        ],
-        default="NULL",
-    )  # type: ignore
-
-    # Animation settings
-    bake_anim: BoolProperty(name="Baked Animation", description="Export baked animation", default=False)  # type: ignore
-
-    bake_anim_use_all_bones: BoolProperty(
-        name="Key All Bones", description="Force export of all bones", default=True
-    )  # type: ignore
-
-    bake_anim_use_nla_strips: BoolProperty(
-        name="NLA Strips", description="Export NLA strips", default=True
-    )  # type: ignore
-
-    bake_anim_use_all_actions: BoolProperty(
-        name="All Actions", description="Export all actions", default=True
-    )  # type: ignore
-
-    bake_anim_force_startend_keying: BoolProperty(
-        name="Force Start/End Keying", description="Always add a keyframe at start and end", default=True
-    )  # type: ignore
-
-    bake_anim_step: FloatProperty(
-        name="Sampling Rate", description="Sampling rate for animated values", default=1.0, min=0.01, max=100.0
-    )  # type: ignore
-
-    bake_anim_simplify_factor: FloatProperty(
-        name="Simplify", description="Simplification factor for animation curves", default=1.0, min=0.0, max=100.0
-    )  # type: ignore
-
-    # Path and embed
-    path_mode: EnumProperty(
-        name="Path Mode",
-        description="Method used to reference external data",
-        items=[
-            ("AUTO", "Auto", "Use relative paths where possible"),
-            ("ABSOLUTE", "Absolute", "Always use absolute paths"),
-            ("RELATIVE", "Relative", "Always use relative paths"),
-            ("MATCH", "Match", "Match absolute/relative setting with input path"),
-            ("STRIP", "Strip", "Strip path, use only filename"),
-            ("COPY", "Copy", "Copy files to export directory"),
-        ],
-        default="AUTO",
-    )  # type: ignore
-
-    embed_textures: BoolProperty(
-        name="Embed Textures", description="Embed textures in the FBX file", default=False
-    )  # type: ignore
-
-    batch_mode: EnumProperty(
-        name="Batch Mode",
-        description="Export multiple objects as separate files",
-        items=[
-            ("OFF", "Off", "Export all objects to one file"),
-            ("SCENE", "Scene", "Export each scene to a separate file"),
-            ("COLLECTION", "Collection", "Export each collection to a separate file"),
-            ("SCENE_COLLECTION", "Scene Collections", "Export each scene collection to a separate file"),
-            (
-                "ACTIVE_SCENE_COLLECTION",
-                "Active Scene Collections",
-                "Export active scene collections to separate files",
-            ),
-        ],
-        default="OFF",
-    )  # type: ignore
-
-    use_batch_own_dir: BoolProperty(
-        name="Batch Own Dir", description="Create a directory for each exported file", default=True
-    )  # type: ignore
-
-    use_metadata: BoolProperty(name="Use Metadata", description="Export metadata", default=True)  # type: ignore
-
-    axis_forward: EnumProperty(
-        name="Forward",
-        description="Forward axis",
-        items=[
-            ("X", "X Forward", ""),
-            ("Y", "Y Forward", ""),
-            ("Z", "Z Forward", ""),
-            ("-X", "-X Forward", ""),
-            ("-Y", "-Y Forward", ""),
-            ("-Z", "-Z Forward", ""),
-        ],
-        default="-Z",
-    )  # type: ignore
-
-    axis_up: EnumProperty(
-        name="Up",
-        description="Up axis",
-        items=[
-            ("X", "X Up", ""),
-            ("Y", "Y Up", ""),
-            ("Z", "Z Up", ""),
-            ("-X", "-X Up", ""),
-            ("-Y", "-Y Up", ""),
-            ("-Z", "-Z Up", ""),
-        ],
-        default="Y",
-    )  # type: ignore
-
-    def get_object_types_set(self):
-        """Return a set of object types based on boolean properties"""
-        types = set()
-        if self.export_empty:
-            types.add("EMPTY")
-        if self.export_camera:
-            types.add("CAMERA")
-        if self.export_light:
-            types.add("LIGHT")
-        if self.export_armature:
-            types.add("ARMATURE")
-        if self.export_mesh:
-            types.add("MESH")
-        if self.export_other:
-            types.add("OTHER")
-        return types
-
-
 class r0SimpleToolbox_PG_ObjectSetName(bpy.types.PropertyGroup):
     """Single object set name entry. Name of Object Set to use for export"""
 
@@ -357,19 +53,22 @@ class r0SimpleToolbox_PG_ObjectSetName(bpy.types.PropertyGroup):
     )  # type: ignore
 
 
-def _seed_override_from_global(self, context):
-    if not self.use_custom_fbx_settings or self.fbx_override_seeded:
-        return
+def _on_override_toggled(self, context):
+    formats.populate_override_from_global(self)
 
-    source = u.get_addon_prefs().export_settings_global_fbx
-    target = self.export_settings_fbx
 
-    for prop in source.bl_rna.properties:
-        if prop.identifier == "rna_type" or prop.is_readonly:
-            continue
-        setattr(target, prop.identifier, getattr(source, prop.identifier))
+def _on_export_format_changed(self, context):
+    """Keep the export path's extension and the override in step with the new format."""
+    fmt = formats.entry_format(self)
 
-    self.fbx_override_seeded = True
+    stored = self.export_path
+    if stored:
+        new_path = fmt.with_extension(stored, formats.entry_settings(self))
+        if new_path != stored:
+            # Write storage directly. The stored path is already relative
+            self["export_path"] = new_path
+
+    formats.populate_override_from_global(self)
 
 
 class r0SimpleToolbox_PG_ExportEntryItem(bpy.types.PropertyGroup):
@@ -378,6 +77,24 @@ class r0SimpleToolbox_PG_ExportEntryItem(bpy.types.PropertyGroup):
     name: StringProperty(name="Name", default="", description="Export Entry Name")  # type: ignore
 
     consider_batch_export: BoolProperty(name="Batch", description="Consider this Set for batch exporting", default=False)  # type: ignore
+
+    export_format: EnumProperty(
+        name="Format",
+        description="File format this entry exports to",
+        items=formats.format_export_enum_items(),
+        default=formats.DEFAULT_FORMAT.enum_id,
+        update=_on_export_format_changed,
+    )  # type: ignore
+
+    use_override_settings: BoolProperty(
+        name="Override",
+        description="Use settings for this entry only, instead of the format's Global settings",
+        default=False,
+        update=_on_override_toggled,
+    )  # type: ignore
+
+    # Per format: export_settings_<key>, linked_preset_<key>, override_seeded_<key>.
+    # Added below the class from the format registry
 
     enum_export_source: EnumProperty(
         name="Export Source",
@@ -430,16 +147,6 @@ class r0SimpleToolbox_PG_ExportEntryItem(bpy.types.PropertyGroup):
         name="Frame", description="Timeline frame where the objects will be export from", default=1
     )  # type: ignore
 
-    is_global_settings_fbx_expanded: BoolProperty(name="FBX", description="Unfold/Collapse section for Global FBX Export Settings", default=False)  # type: ignore
-
-    use_custom_fbx_settings: BoolProperty(name="Override Global Settings", description="Override global FBX export settings", default=False, update=_seed_override_from_global)  # type: ignore
-
-    fbx_override_seeded: BoolProperty(default=False, options={"HIDDEN"})  # type: ignore
-
-    export_settings_fbx: PointerProperty(type=r0SimpleToolbox_PG_FBXExportSettings, name="FBX Export Settings", description="FBX Settings for this entry")  # type: ignore
-
-    fbx_preset: StringProperty(name="Linked FBX Preset", description="Blender FBX export preset read on every export. Takes priority over Global and Override settings", default="")  # type: ignore
-
     def get_selected_object_sets(self):
         """Return a list of selected object set names"""
         return [obj_set.name for obj_set in self.object_sets_names if obj_set.is_selected]
@@ -488,9 +195,16 @@ class R0PROP_UL_ExportSetsList(bpy.types.UIList):
                     placeholder=f"Export Set {index + 1}",
                 )
 
-            # Uses custom export settings
-            if item.fbx_preset or item.use_custom_fbx_settings:
-                _icon = "PRESET" if item.fbx_preset else "PREFERENCES"
+            # Format tag
+            fmt_tag = formats.entry_format(item)
+            format_label = header_row.row()
+            format_label.alignment = "RIGHT"
+            format_label.enabled = False
+            format_label.label(text=fmt_tag.short_label)
+
+            # Uses a linked preset or override settings
+            if formats.linked_preset(item, fmt_tag) or item.use_override_settings:
+                _icon = "PRESET" if formats.linked_preset(item, fmt_tag) else "PREFERENCES"
                 header_row.label(text="", icon=_icon)
 
             # Uses Object Sets
@@ -545,7 +259,10 @@ class r0SimpleToolbox_PG_ExportProps(bpy.types.PropertyGroup):
         name="Export Sets Index", description="Index of the active export set", default=0
     )  # type: ignore
 
-    show_edit_global_fbx_export_settings: BoolProperty(name="Edit Global Settings (FBX)", description="Edit export options applied globally across Export Sets", default=False)  # type: ignore
+    show_global_settings: BoolProperty(name="Edit Global Settings", description="Edit the Global settings of the active entry's format. They apply to every entry of that format that does not override them", default=False)  # type: ignore
+
+
+r0SimpleToolbox_PG_ExportEntryItem.__annotations__.update(formats.entry_annotations())
 
 
 # ===================================================================
@@ -553,7 +270,7 @@ class r0SimpleToolbox_PG_ExportProps(bpy.types.PropertyGroup):
 # ===================================================================
 # fmt: off
 classes = [
-    r0SimpleToolbox_PG_FBXExportSettings,
+    *formats.settings_classes(),
     r0SimpleToolbox_PG_ObjectSetName,
     r0SimpleToolbox_PG_ExportEntryItem,
     R0PROP_UL_ExportSetsList,

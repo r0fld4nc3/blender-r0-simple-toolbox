@@ -127,9 +127,7 @@ class AddonPreferences(bpy.types.AddonPreferences):
     ###################
     ### EXPORT SETS ###
     ###################
-    from .addon_properties.export_props import r0SimpleToolbox_PG_FBXExportSettings
-
-    export_settings_global_fbx: PointerProperty(type=r0SimpleToolbox_PG_FBXExportSettings, name="FBX Export Settings", description="Global FBX Exporter Settings")  # type: ignore
+    # export_settings_global_<format>: one pointer per export format, added below the class
 
     #########################
     ### OBJECT ATTRIBUTES ###
@@ -235,9 +233,19 @@ class AddonPreferences(bpy.types.AddonPreferences):
         # log.info(f"Saved Property: clear_sharp_axis_float_prop -> {self.clear_sharp_axis_float_prop}")
 
 
+# Adds one global export settings slot per format in FORMATS (export_settings_global_fbx, _gltf, _obj, _usd, ...).
+# Saves writing a PointerProperty by hand for each format.
+# A format added to FORMATS gets its slot here automatically.
+# Must run after the class definition and before register() because Blender ignores annotations added after registration.
+from .export_ops.formats import global_settings_annotations  # noqa: E402
+
+AddonPreferences.__annotations__.update(global_settings_annotations())
+
+
 # ===================================================================
 #   Register & Unregister
 # ===================================================================
+
 classes = [
     AddonPreferences,
 ]

@@ -16,7 +16,7 @@ from .defer import timer_manager, deferred  # isort: skip
 from .edge_data import (  # isort: skip
     initialize_bweight_presets,
 )
-from ..export_ops.export_ops import * # isort: skip
+from ..export_ops.entries import * # isort: skip
 # fmt: on
 
 log = logging.getLogger(__name__)
