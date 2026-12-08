@@ -203,7 +203,7 @@ def draw_export_settings(layout, export_item, addon_export_props):
 
     # Mark red if no path set, or its folder does not exist
     folder_missing = export_folder_missing(export_item)
-    if any(export_item.export_path_absolute, export_item.export_path, folder_missing):
+    if not export_item.export_path_absolute or not export_item.export_path or folder_missing:
         path_row.alert = True
         path_row.label(text="", icon="ERROR")
 

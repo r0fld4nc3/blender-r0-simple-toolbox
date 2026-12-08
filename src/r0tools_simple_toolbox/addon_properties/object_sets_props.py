@@ -388,7 +388,7 @@ class R0PROP_UL_ObjectSetsList(bpy.types.UIList):
             info_row.separator(factor=1.0)
 
             # Expand/Collapse Mesh Stats
-            if any([show_verts, show_edges, show_faces, show_tris]):
+            if show_verts or show_edges or show_faces or show_tris:
                 expand_icon = "TRIA_DOWN" if item.expanded else "TRIA_LEFT"
                 info_row.prop(item, "expanded", text="", icon=expand_icon, emboss=False)
 

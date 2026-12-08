@@ -166,7 +166,7 @@ class R0PROP_UL_ExportSetsList(bpy.types.UIList):
             header_row = col.row(align=True)
             export_sub_row = header_row.row(align=True)
             export_sub_row.scale_x = 1.1
-            if any(not item.export_path, not item.export_path_absolute, folder_missing):
+            if not item.export_path or not item.export_path_absolute or folder_missing:
                 export_sub_row.alert = True
                 export_sub_row.enabled = all(is_valid_source, bool(item.export_path), not folder_missing)
 
