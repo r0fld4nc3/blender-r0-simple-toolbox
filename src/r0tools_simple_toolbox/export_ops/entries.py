@@ -120,6 +120,39 @@ def export_folder_missing(export_item) -> bool:
     return bool(absolute_export_path) and not Path(absolute_export_path).parent.is_dir()
 
 
+def remap_export_paths_for_save(new_blend_path: str):
+    """
+    Called before every save. Keeps each export path pointing at the same folder from where
+    the .blend is being written. Relative paths are always remapped (Save As into another folder).
+    Absolute paths are made relative only when thea addon preference is on.
+    """
+    if not new_blend_path:
+        return
+
+    make_relative = u.get_addon_prefs().export_paths_relative_on_save
+    old_blend_path = bpy.data.filepath  # Still the "old" file during pre-save
+    same_file = bool(old_blend_path) and Path(old_blend_path) == Path(new_blend_path)
+    new_dir = str(Path(new_blend_path).parent)
+
+    for scene in bpy.data.scenes:
+        for export_entry in u.get_addon_export_props(scene).export_sets:
+            stored: str = export_entry.get("export_path", "")
+            if not stored:
+                continue
+
+            is_relative = stored.startswith("//")
+            if is_relative and same_file:
+                continue
+            if not is_relative and not make_relative:
+                continue
+
+            # Relative paths resolve against the old location at this point
+            absolute = u.to_absolute_path(stored)
+
+            # Different drive on Windows: stays absolute
+            export_entry["export_path"] = u.to_relative_path(absolute, start=new_dir)
+
+
 @bpy.app.handlers.persistent
 def migrate_export_paths_on_load():
     """

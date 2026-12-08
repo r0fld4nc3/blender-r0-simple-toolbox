@@ -56,11 +56,10 @@ class SimpleToolbox_OT_SelectPath(bpy.types.Operator):
         return change
 
     def invoke(self, context, event):
-        addon_export_props = u.get_addon_export_props()
+        export_item = get_export_set_at_index(self.index)
 
         # Extension and file filter from the entry's format
-        if 0 <= self.index < len(addon_export_props.export_sets):
-            export_item = addon_export_props.export_sets[self.index]
+        if export_item is not None:
             fmt = formats.entry_format(export_item)
             self.file_extension = fmt.extension(formats.entry_settings(export_item), export_item.export_path)
             self.allowed_extensions = ";".join(fmt.extensions)
@@ -70,8 +69,8 @@ class SimpleToolbox_OT_SelectPath(bpy.types.Operator):
         self.filename_ext = self.file_extension
 
         # Get the current export set path if it exists
-        if 0 <= self.index < len(addon_export_props.export_sets):
-            current_path = addon_export_props.export_sets[self.index].export_path
+        if export_item is not None:
+            current_path = export_item.export_path
             if current_path:
                 # Resolve to absolute so file browser opens in right place
                 self.filepath = u.to_absolute_path(current_path)
@@ -82,10 +81,10 @@ class SimpleToolbox_OT_SelectPath(bpy.types.Operator):
         return {"RUNNING_MODAL"}
 
     def execute(self, context):
-        addon_export_props = u.get_addon_export_props()
+        export_item = get_export_set_at_index(self.index)
 
         # Index valid?
-        if not (0 <= self.index < len(addon_export_props.export_sets)):
+        if export_item is None:
             self.report({"ERROR"}, "Invalid export set index")
             return {"CANCELLED"}
 
@@ -108,13 +107,13 @@ class SimpleToolbox_OT_SelectPath(bpy.types.Operator):
         # Store as relative path where possible
         stored_path = u.to_relative_path(str(filepath))
 
-        addon_export_props.export_sets[self.index].export_path = stored_path
+        export_item.export_path = stored_path
 
         # Stored absolute path - Handled automatically
         # absolute_path = u.to_absolute_path(str(filepath))
-        # addon_export_props.export_sets[self.index].export_path_absolute = absolute_path
+        # export_item.export_path_absolute = absolute_path
 
-        self.report({"INFO"}, f"Set export path for '{addon_export_props.export_sets[self.index].name}': {filepath}")
+        self.report({"INFO"}, f"Set export path for '{export_item.name}': {filepath}")
 
         return {"FINISHED"}
 
@@ -274,10 +273,9 @@ class SimpleToolbox_OT_ToggleObjectSetSelection(bpy.types.Operator):
     object_set_name: StringProperty()  # type: ignore
 
     def execute(self, context):
-        export_props = u.get_addon_export_props()
+        export_item = get_export_set_at_index(self.export_set_index)
 
-        if 0 <= self.export_set_index < len(export_props.export_sets):
-            export_item = export_props.export_sets[self.export_set_index]
+        if export_item is not None:
 
             # Find if this object set is already in the collection
             found = None

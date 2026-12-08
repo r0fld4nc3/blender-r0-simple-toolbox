@@ -1,10 +1,10 @@
 import logging
-import os
 from dataclasses import dataclass, field
 from typing import Callable
 
 import bpy
 
+from ... import utils as u
 from . import factory
 
 log = logging.getLogger(__name__)
@@ -144,14 +144,14 @@ class ExportFormat:
         if self.extension_from_settings and settings is not None:
             return self.extension_from_settings(settings)
 
-        current = os.path.splitext(path)[1].lower() if path else ""
+        current = u.split_extension(path)[1].lower() if path else ""
         return current if current in self.extensions else self.extensions[0]
 
     def with_extension(self, path: str, settings=None) -> str:
         """Path with the right extension. Plain string handling keeps Blender's '//' prefix intact."""
         if not path:
             return path
-        return os.path.splitext(path)[0] + self.extension(settings, path)
+        return u.split_extension(path)[0] + self.extension(settings, path)
 
     # -----------------------------------------------------------------
     #   UI

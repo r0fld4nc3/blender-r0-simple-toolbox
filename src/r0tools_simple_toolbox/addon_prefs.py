@@ -128,6 +128,11 @@ class AddonPreferences(bpy.types.AddonPreferences):
     ### EXPORT SETS ###
     ###################
     # export_settings_global_<format>: one pointer per export format, added below the class
+    export_paths_relative_on_save: BoolProperty(
+        name="Relative Export Paths on Save",
+        description="When saving, store Quick Export paths relative to the .blend file, so they follow the project when folders are renamed or moved",
+        default=True,
+    )  # type: ignore
 
     #########################
     ### OBJECT ATTRIBUTES ###
@@ -190,20 +195,22 @@ class AddonPreferences(bpy.types.AddonPreferences):
         )
 
         panel_attributions_box = layout.box()
-        # Object Sets
+        # --- Object Sets ---
         row = panel_attributions_box.row(align=True)
         row.prop(self, "panel_attributions_object_sets")
         row.operator(SimpleToolbox_OT_ObjectSetsPanelAttributionsRestoreDefaults.bl_idname, text="", icon="LOOP_BACK")
 
-        # Vertex Groups
+        # --- Vertex Groups ---
         row = panel_attributions_box.row(align=True)
         row.prop(self, "panel_attributions_vertex_groups")
         row.operator(SimpleToolbox_OT_VertexGroupsPanelAttributionsRestoreDefaults.bl_idname, text="", icon="LOOP_BACK")
 
-        # Export Ops
+        # --- Export Ops ---
         row = panel_attributions_box.row(align=True)
         row.prop(self, "panel_attributions_export_ops")
         row.operator(SimpleToolbox_OT_ExportOpsPanelAttributionsRestoreDefaults.bl_idname, text="", icon="LOOP_BACK")
+        row = layout.row()
+        row.prop(self, "export_paths_relative_on_save")
 
         # --- Custom Properties ---
         custom_properties_settings_box = layout.box()

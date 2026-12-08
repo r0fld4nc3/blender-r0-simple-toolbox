@@ -95,9 +95,7 @@ def migrate_scenes() -> int:
     count = 0
 
     for scene in bpy.data.scenes:
-        export_props = getattr(scene, "r0fl_toolbox_export_props", None)
-        if export_props is None:
-            continue
+        export_props = u.get_addon_export_props(scene)
 
         if "show_edit_global_fbx_export_settings" in export_props:
             del export_props["show_edit_global_fbx_export_settings"]

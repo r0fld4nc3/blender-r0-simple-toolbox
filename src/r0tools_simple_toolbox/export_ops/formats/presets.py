@@ -8,7 +8,6 @@ Menus and operators work on the format of the active export entry.
 
 import ast
 import logging
-import os
 from pathlib import Path
 
 import bpy
@@ -258,8 +257,8 @@ class SimpleToolbox_OT_ExportPresetAdd(bpy.types.Operator):
             self.report({"WARNING"}, "Type a preset name first")
             return {"CANCELLED"}
 
-        filepath = os.path.join(user_preset_dir(fmt, create=True), f"{file_name}.py")
-        if os.path.exists(filepath):
+        filepath = Path(user_preset_dir(fmt, create=True)) / f"{file_name}.py"
+        if filepath.exists():
             self.report({"WARNING"}, f"Preset '{file_name}' already exists. Use Update Preset to overwrite it")
             return {"CANCELLED"}
 

@@ -338,7 +338,7 @@ def on_load_post(_):
 
 
 @bpy.app.handlers.persistent
-def on_save_pre(_):
+def on_save_pre(filepath, *_):
     """Set the save lock before a file is saved."""
     global is_saving
     is_saving = True
@@ -348,6 +348,8 @@ def on_save_pre(_):
         _cancel_pending_updates()
     except Exception as e:
         log.warning(f"Could not cancel pending updates on save pre: {e}")
+
+    u.remap_export_paths_for_save(filepath)
 
 
 @bpy.app.handlers.persistent
