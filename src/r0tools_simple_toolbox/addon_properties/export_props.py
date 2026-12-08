@@ -161,6 +161,15 @@ class R0PROP_UL_ExportSetsList(bpy.types.UIList):
         if self.layout_type in {"DEFAULT", "COMPACT"}:
             folder_missing = u.export_folder_missing(item)
 
+            # Button state based on context selection
+            is_valid_source = False
+            if item.enum_export_source == "OBJECT_SETS":
+                is_valid_source = bool(item.get_selected_object_sets())
+            elif item.enum_export_source == "COLLECTION":
+                is_valid_source = item.export_collection_ptr is not None
+            else:
+                is_valid_source = bool(u.get_selected_objects())
+
             col = layout.column(align=True)
 
             header_row = col.row(align=True)
@@ -168,7 +177,7 @@ class R0PROP_UL_ExportSetsList(bpy.types.UIList):
             export_sub_row.scale_x = 1.1
             if not item.export_path or not item.export_path_absolute or folder_missing:
                 export_sub_row.alert = True
-                export_sub_row.enabled = all(is_valid_source, bool(item.export_path), not folder_missing)
+            export_sub_row.enabled = is_valid_source and bool(item.export_path) and not folder_missing
 
             # Export Button
             export_op = export_sub_row.operator(SimpleToolbox_OT_ExportObjects.bl_idname, text="", icon="EXPORT")
@@ -232,17 +241,6 @@ class R0PROP_UL_ExportSetsList(bpy.types.UIList):
 
             # Consider for batch export
             header_row.prop(item, "consider_batch_export", text="")
-
-            # Button state based on context selection
-            is_valid_source = False
-            if item.enum_export_source == "OBJECT_SETS":
-                is_valid_source = bool(item.get_selected_object_sets())
-            elif item.enum_export_source == "COLLECTION":
-                is_valid_source = item.export_collection_ptr is not None
-            else:
-                is_valid_source = bool(u.get_selected_objects())
-
-            export_sub_row.enabled = is_valid_source and bool(item.export_path)
 
         elif self.layout_type in {"GRID"}:
             layout.alignment = "CENTER"
