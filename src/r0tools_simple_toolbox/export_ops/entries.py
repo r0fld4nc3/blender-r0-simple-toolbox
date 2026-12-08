@@ -120,6 +120,37 @@ def export_folder_missing(export_item) -> bool:
     return bool(absolute_export_path) and not Path(absolute_export_path).parent.is_dir()
 
 
+def relink_export_folder(old_dir: str, new_dir: str) -> int:
+    """
+    Point every export entry, in every scene, that exports into old_dir (or a subfolder of it)
+    at the same place inside new_dir. File names and subfolders are kept.
+
+    Returns how many changed.
+    """
+    old_root = Path(old_dir)
+    new_root = Path(new_dir)
+    relinked = 0
+
+    for scene in bpy.data.scenes:
+        addon_export_props_scene = u.get_addon_export_props(scene)
+
+        for export_entry in addon_export_props_scene.export_sets:
+            absolute = export_entry.export_path_absolute
+            if not absolute:
+                continue
+
+            try:
+                rest = Path(absolute).relative_to(old_root)
+            except ValueError as e:
+                continue  # exports somewhere else
+
+            # Setter stores it relative to the .blend where possible
+            export_entry.export_path_absolute = str(new_root / rest)
+            relinked += 1
+
+    return relinked
+
+
 def remap_export_paths_for_save(new_blend_path: str):
     """
     Called before every save. Keeps each export path pointing at the same folder from where

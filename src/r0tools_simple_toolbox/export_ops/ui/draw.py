@@ -178,6 +178,7 @@ def draw_quick_export_sets_uilist(layout, context):
 
 def draw_export_settings(layout, export_item, addon_export_props):
     from ..operators import (
+        SimpleToolbox_OT_RelinkExportFolder,
         SimpleToolbox_OT_SelectPath,
     )
 
@@ -223,9 +224,13 @@ def draw_export_settings(layout, export_item, addon_export_props):
         path_row.separator(factor=_SEPARATOR_FACTOR)
 
     if folder_missing:
-        warn_row = panel.row()
+        warn_row = panel.row(align=True)
         warn_row.alert = True
-        warn_row.label(text="Export folder not found. Pick the path again", icon="ERROR")
+        warn_row.label(text="Export folder not found", icon="ERROR")
+        relink_op = warn_row.operator(
+            SimpleToolbox_OT_RelinkExportFolder.bl_idname, text="Relink Folder", icon="UNLINKED"
+        )
+        relink_op.index = active_index
 
     col = panel.column()
 

@@ -118,6 +118,60 @@ class SimpleToolbox_OT_SelectPath(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class SimpleToolbox_OT_RelinkExportFolder(bpy.types.Operator):
+    bl_idname = "r0tools.export_ops_relink_export_folder"
+    bl_label = "Relink Folder"
+    bl_description = (
+        "Pick the folder this Export Set should export to\n"
+        "Every Export Set that used the same missing folder is moved there too"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    index: IntProperty(default=-1, options={"HIDDEN", "SKIP_SAVE"})  # type: ignore
+    directory: StringProperty(subtype="DIR_PATH", options={"HIDDEN", "SKIP_SAVE"})  # type: ignore
+    filter_folder: BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})  # type: ignore
+
+    def invoke(self, context, event):
+        export_item = get_export_set_at_index(self.index)
+        if export_item is None or not export_item.export_path:
+            msg = f"Export Set '{export_item.name}' has no path to relink"
+            self.report({"ERROR"}, msg)
+            log.error(msg)
+            return {"CANCELLED"}
+
+        # Open the browser at the closest folder that still exists
+        start = Path(export_item.export_path_absolute).parent
+        while not start.is_dir() and start != start.parent:
+            start = start.parent
+        self.directory = str(start)
+
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        export_item = get_export_set_at_index(self.index)
+        if export_item is None or not export_item.export_path:
+            msg = f"Export Set '{export_item.name}' has not path to relink"
+            self.report({"ERROR"}, msg)
+            log.error(msg)
+            return {"CANCELLD"}
+
+        new_dir = Path(bpy.path.abspath(self.directory))
+        if not new_dir.is_dir():
+            msg = f"Folder does not exist: {new_dir}"
+            self.report({"ERROR"}, msg)
+            log.error(msg)
+            return {"CANCELLED"}
+
+        old_dir = Path(export_item.export_path_absolute).parent
+        count = relink_export_folder(str(old_dir), str(new_dir))
+
+        msg = f"Relinked {count} Export Set(s) from '{old_dir}' to '{new_dir}'"
+        self.report({"INFO"}, msg)
+        log.info(msg)
+        return {"FINISHED"}
+
+
 class SimpleToolbox_OT_AddExportSet(bpy.types.Operator):
     bl_label = "Add"
     bl_idname = "r0tools.export_sets_add"
@@ -319,6 +373,7 @@ class SimpleToolbox_OT_ExportOpsPanelAttributionsRestoreDefaults(bpy.types.Opera
 # fmt: off
 classes = [
     SimpleToolbox_OT_SelectPath,
+    SimpleToolbox_OT_RelinkExportFolder,
     SimpleToolbox_OT_AddExportSet,
     SimpleToolbox_OT_RemoveExportSet,
     SimpleToolbox_OT_DuplicateExportSet,
