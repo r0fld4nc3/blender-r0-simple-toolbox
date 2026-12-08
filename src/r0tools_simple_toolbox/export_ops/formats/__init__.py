@@ -142,7 +142,7 @@ def entry_annotations() -> dict:
             description=f"Blender {fmt.label} export preset read on every export. Takes priority over Global and Override settings",
             default="",
         )
-        annotations[f"override_seeded_{fmt.key}"] = BoolProperty(default=False, options={"HIDDEN"})
+        annotations[f"override_populated_{fmt.key}"] = BoolProperty(default=False, options={"HIDDEN"})
 
     return annotations
 

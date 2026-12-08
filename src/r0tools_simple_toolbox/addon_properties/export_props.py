@@ -93,7 +93,7 @@ class r0SimpleToolbox_PG_ExportEntryItem(bpy.types.PropertyGroup):
         update=_on_override_toggled,
     )  # type: ignore
 
-    # Per format: export_settings_<key>, linked_preset_<key>, override_seeded_<key>.
+    # Per format: export_settings_<key>, linked_preset_<key>, override_populated_<key>.
     # Added below the class from the format registry
 
     enum_export_source: EnumProperty(

@@ -4,7 +4,7 @@ One-time data migrations for Quick Export.
 v0.7 (multi-format): FBX settings now mirror Blender's own FBX exporter.
 - The six object type checkboxes become Blender's 'object_types' multi-select.
 - 'colors_type' items are in Blender's order (sRGB and Linear swapped places).
-- Entry properties were renamed: use_custom_fbx_settings -> use_override_settings, fbx_preset -> linked_preset_fbx, fbx_override_seeded -> override_seeded_fbx.
+- Entry properties were renamed: use_custom_fbx_settings -> use_override_settings, fbx_preset -> linked_preset_fbx, fbx_override_seeded and override_seeded_<key> -> override_populated_<key>.
 
 Values are read and written through raw ID properties, so update callbacks never run.
 """
@@ -14,6 +14,7 @@ import logging
 import bpy
 
 from .. import utils as u
+from . import formats
 
 log = logging.getLogger(__name__)
 
@@ -37,9 +38,10 @@ _COLORS_TYPE_REMAP = {1: 2, 2: 1}
 _OLD_FBX_ONLY_KEYS = {"use_selection", "use_active_collection", "collection", "batch_mode", "use_batch_own_dir"}
 
 _ENTRY_RENAMES = {
-    "fbx_override_seeded": "override_seeded_fbx",  # First, so turning Override on does not reseed
+    "fbx_override_seeded": "override_populated_fbx",  # First, so turning Override on does not repopulate
     "fbx_preset": "linked_preset_fbx",
     "use_custom_fbx_settings": "use_override_settings",
+    **{f"override_seeded_{fmt.key}": f"override_populated_{fmt.key}" for fmt in formats.FORMATS},
 }
 
 _OLD_ENTRY_KEYS = {"is_global_settings_fbx_expanded"}
