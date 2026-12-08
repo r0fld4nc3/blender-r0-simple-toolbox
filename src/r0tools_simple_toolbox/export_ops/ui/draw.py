@@ -5,7 +5,11 @@ import bpy
 
 from ... import utils as u
 from .. import formats
-from ..entries import get_active_export_set_index, get_export_set_at_index
+from ..entries import (
+    export_folder_missing,
+    get_active_export_set_index,
+    get_export_set_at_index,
+)
 from ..formats import presets
 
 log = logging.getLogger(__name__)
@@ -197,8 +201,9 @@ def draw_export_settings(layout, export_item, addon_export_props):
 
     path_row = panel.row(align=True)
 
-    # Mark red if no path set
-    if not export_item.export_path_absolute or not export_item.export_path:
+    # Mark red if no path set, or its folder does not exist
+    folder_missing = export_folder_missing(export_item)
+    if any(export_item.export_path_absolute, export_item.export_path, folder_missing):
         path_row.alert = True
         path_row.label(text="", icon="ERROR")
 
@@ -216,6 +221,11 @@ def draw_export_settings(layout, export_item, addon_export_props):
         open_op.filepath = str(export_dir)
 
         path_row.separator(factor=_SEPARATOR_FACTOR)
+
+    if folder_missing:
+        warn_row = panel.row()
+        warn_row.alert = True
+        warn_row.label(text="Export folder not found. Pick the path again", icon="ERROR")
 
     col = panel.column()
 

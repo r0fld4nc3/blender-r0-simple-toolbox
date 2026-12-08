@@ -181,16 +181,10 @@ class SimpleToolbox_OT_ExportObjects(bpy.types.Operator):
 
             directory = export_path.parent
             if not directory.exists():
-                if self.mkdirs_if_not_exist:
-                    directory.mkdir(parents=True, exist_ok=True)
-                    msg = f"Created directory: {directory}"
-                    self.report({"INFO"}, msg)
-                    log.info(msg)
-                else:
-                    msg: str = f"Export directory does not exist: {directory}"
-                    self.report({"ERROR"}, msg)
-                    log.error(msg)
-                    return {"CANCELLED"}
+                msg: str = f"Export folder does not exist: {directory}. Pick the path again"
+                self.report({"ERROR"}, msg)
+                log.error(msg)
+                return {"CANCELLED"}
 
             # Handle Export
             export_kwargs = fmt.settings_to_kwargs(settings)

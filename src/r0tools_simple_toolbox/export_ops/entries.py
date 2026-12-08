@@ -111,6 +111,15 @@ def set_export_set_name_at_index(index, new_name) -> bool:
     return False
 
 
+def export_folder_missing(export_item) -> bool:
+    """
+    True when the entry has a path but its folder does not exist, example,
+    after a rename
+    """
+    absolute_export_path = export_item.export_path_absolute
+    return bool(absolute_export_path) and not Path(absolute_export_path).parent.is_dir()
+
+
 @bpy.app.handlers.persistent
 def migrate_export_paths_on_load():
     """

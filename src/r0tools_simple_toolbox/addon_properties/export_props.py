@@ -159,13 +159,16 @@ class R0PROP_UL_ExportSetsList(bpy.types.UIList):
         from ..export_ops import SimpleToolbox_OT_ExportObjects
 
         if self.layout_type in {"DEFAULT", "COMPACT"}:
+            folder_missing = u.export_folder_missing(item)
+
             col = layout.column(align=True)
 
             header_row = col.row(align=True)
             export_sub_row = header_row.row(align=True)
             export_sub_row.scale_x = 1.1
-            if not item.export_path or not item.export_path_absolute:
+            if any(not item.export_path, not item.export_path_absolute, folder_missing):
                 export_sub_row.alert = True
+                export_sub_row.enabled = all(is_valid_source, bool(item.export_path), not folder_missing)
 
             # Export Button
             export_op = export_sub_row.operator(SimpleToolbox_OT_ExportObjects.bl_idname, text="", icon="EXPORT")
