@@ -40,7 +40,6 @@ def draw_edge_bweights_presets_operators(layout, context):
     from ..data_ops import (
         SimpleToolbox_OT_ApplyEdgeDataValueFromActiveEdge,
         SimpleToolbox_OT_ApplyEdgeDataValuePreset,
-        SimpleToolbox_OT_SelectColourAttributeLayer,
     )
     from ..utils import get_addon_edge_data_props, get_addon_prefs
 
@@ -60,15 +59,6 @@ def draw_edge_bweights_presets_operators(layout, context):
     row.prop(addon_edge_data_props, "apply_as_bevel_weights", toggle=True)
     # row = layout.row()
     row.prop(addon_edge_data_props, "apply_as_creases", toggle=True)
-
-    # Layer to select
-    row = layout.row(align=True)
-    op = row.operator(
-        SimpleToolbox_OT_SelectColourAttributeLayer.bl_idname,
-        text=f"Select '{addon_edge_data_props.vcol_layer_name}' Layer",
-        icon="GROUP_VCOL",
-    )
-    op.attribute_name = addon_edge_data_props.vcol_layer_name
 
     row = layout.row()
 
@@ -129,6 +119,7 @@ def draw_edge_data_panel_ui(layout, context):
     from ..data_ops import (
         SimpleToolbox_OT_CreateEdgeDataColourAttribute,
         SimpleToolbox_OT_EdgeDataToVertexColour,
+        SimpleToolbox_OT_SelectColourAttributeLayer,
     )
     from ..utils import get_addon_edge_data_props
 
@@ -141,12 +132,24 @@ def draw_edge_data_panel_ui(layout, context):
     row.operator(SimpleToolbox_OT_EdgeDataToVertexColour.bl_idname, icon="GROUP_VCOL")
 
     # Create / Activate target Colour Attribute
-    row = box.row()
+    row = box.row(align=True)
+    row.scale_y = 1.2
     row.operator(SimpleToolbox_OT_CreateEdgeDataColourAttribute.bl_idname, icon="ADD")
+    row.prop(addon_edge_data_props, "vcol_create_fill", text="")
 
     # Target Colour Attribute
     row = box.row(align=True)
     row.prop(addon_edge_data_props, "vcol_layer_name", text="Attribute")
+
+    # Layer to select
+    row = box.row(align=True)
+    row.scale_y = 1.2
+    op = row.operator(
+        SimpleToolbox_OT_SelectColourAttributeLayer.bl_idname,
+        text=f"Select '{addon_edge_data_props.vcol_layer_name}' Layer",
+        icon="GROUP_VCOL",
+    )
+    op.attribute_name = addon_edge_data_props.vcol_layer_name
 
     # Apply to channels
     row = box.row()

@@ -42,6 +42,16 @@ class r0SimpleToolboxEdgeDataProps(bpy.types.PropertyGroup):
         default="Edge Data to Vertex Colour Bake",
     )  # type: ignore
 
+    vcol_create_fill: EnumProperty(
+        name="Fill",
+        description="Fill option for a newly created Colour Attribute",
+        items=[
+            ("BLACK", "Create Non-Filled", "Create with all channels at 0"),
+            ("WHITE", "Create Filled", "Create with all channels at 1"),
+        ],
+        default="BLACK",
+    )  # type: ignore
+
     edge_bweights_presets: PointerProperty(type=R0PROP_PG_EdgeBWeightsPresets)  # type: ignore
 
     apply_as_bevel_weights: BoolProperty(name="As Bevel Weights", description="Apply selected preset value as Edge Bevel Weight", default=True)  # type: ignore

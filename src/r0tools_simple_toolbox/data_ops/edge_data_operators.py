@@ -65,6 +65,41 @@ def _vertex_values_from_edges(bm, edge_layer, use_max: bool) -> list[float]:
     return values
 
 
+def _fill_colour_attribute(obj, name: str, colour) -> bool:
+    """
+    Set every element of Colour attribute `name` to `colour` (RGBA).
+    Works in Object and Edit mode(s).
+    """
+    mesh = obj.data
+
+    if obj.mode == u.OBJECT_MODES.EDIT:
+        bm = bmesh.from_edit_mesh(mesh)
+        for domain, get_layers in _COLOUR_LAYER_LOOKUPS:
+            layer = get_layers(bm).get(name)
+            if layer is None:
+                continue
+
+            if domain == "POINT":
+                for vert in bm.verts:
+                    vert[layer] = colour
+            else:
+                for face in bm.faces:
+                    for loop in face.loops:
+                        loop[layer] = colour
+
+            bmesh.update_edit_mesh(mesh)
+            return True
+        return False
+
+    colour_attribute = mesh.color_attributes.get(name)
+    if colour_attribute is None:
+        return False
+
+    colour_attribute.data.foreach_set("color", tuple(colour) * len(colour_attribute.data))
+    mesh.update()
+    return True
+
+
 class SimpleToolbox_OT_EdgeDataToVertexColour(bpy.types.Operator):
     bl_label = "Edge Data to Vertex Colours"
     bl_idname = "r0tools.edge_data_to_vertex_colours"
@@ -262,12 +297,24 @@ class SimpleToolbox_OT_CreateEdgeDataColourAttribute(bpy.types.Operator):
         default="CORNER",
     )  # type: ignore
 
+    fill: EnumProperty(
+        name="Fill",
+        description="How a newly created Colour Attribute is filled",
+        items=[
+            ("BLACK", "Create Non-Filled", "Create with all channels at 0"),
+            ("WHITE", "Create Filled", "Create with all channels at 1"),
+        ],
+        default="BLACK",
+    )  # type: ignore
+
     @classmethod
     def poll(cls, context):
         return any(obj.type == u.OBJECT_TYPES.MESH for obj in u.get_selected_objects(context))
 
     def invoke(self, context, event):
-        self.attribute_name = u.get_addon_edge_data_props().vcol_layer_name
+        addon_edge_data_props = u.get_addon_edge_data_props()
+        self.attribute_name = addon_edge_data_props.vcol_layer_name
+        self.fill = addon_edge_data_props.vcol_create_fill
         return self.execute(context)
 
     def draw(self, context):
@@ -279,6 +326,9 @@ class SimpleToolbox_OT_CreateEdgeDataColourAttribute(bpy.types.Operator):
 
         row = layout.row(align=True)
         row.prop(self, "domain", expand=True)
+
+        row = layout.row(align=True)
+        row.prop(self, "fill")
 
     def execute(self, context):
         attr_name = self.attribute_name.strip()
@@ -301,6 +351,10 @@ class SimpleToolbox_OT_CreateEdgeDataColourAttribute(bpy.types.Operator):
                     continue
 
                 colour_attribute = mesh.color_attributes.new(name=attr_name, type=self.data_type, domain=self.domain)
+                fill_colour = (1.0, 1.0, 1.0, 1.0) if self.fill == "WHITE" else (0.0, 0.0, 0.0, 1.0)
+                _fill_colour_attribute(obj, attr_name, fill_colour)
+                # Refetch as the reference can go stale after Edit Mode bmesh
+                colour_attribute = mesh.color_attributes.get(attr_name)
                 created += 1
 
             mesh.color_attributes.active_color = colour_attribute
