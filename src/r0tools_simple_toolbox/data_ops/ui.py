@@ -126,7 +126,10 @@ def draw_edge_bweights_presets_operators(layout, context):
 
 
 def draw_edge_data_panel_ui(layout, context):
-    from ..data_ops import SimpleToolbox_OT_EdgeDataToVertexColour
+    from ..data_ops import (
+        SimpleToolbox_OT_CreateEdgeDataColourAttribute,
+        SimpleToolbox_OT_EdgeDataToVertexColour,
+    )
     from ..utils import get_addon_edge_data_props
 
     addon_edge_data_props = get_addon_edge_data_props()
@@ -136,6 +139,10 @@ def draw_edge_data_panel_ui(layout, context):
     row = box.row()
     row.scale_y = 2
     row.operator(SimpleToolbox_OT_EdgeDataToVertexColour.bl_idname, icon="GROUP_VCOL")
+
+    # Create / Activate target Colour Attribute
+    row = box.row()
+    row.operator(SimpleToolbox_OT_CreateEdgeDataColourAttribute.bl_idname, icon="ADD")
 
     # Target Colour Attribute
     row = box.row(align=True)

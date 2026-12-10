@@ -44,8 +44,8 @@ def _get_or_create_colour_layer(bm, mesh, name: str):
         # Name taken by a non-colour attribute
         return None, None, False
 
-    # Same type: Byte Colour on Face Corner
-    return "CORNER", bm.loops.layers.color.new(name), True
+    # Same type: Colour (Float) on Face Corner
+    return "CORNER", bm.loops.layers.float_color.new(name), True
 
 
 def _vertex_values_from_edges(bm, edge_layer, use_max: bool) -> list[float]:
@@ -80,7 +80,7 @@ class SimpleToolbox_OT_EdgeDataToVertexColour(bpy.types.Operator):
             ("BEVEL_WEIGHTS", "Bevel Weights", "Convert Edge Bevel Weights"),
             ("CREASES", "Creases", "Convert Edge Creases"),
         ],
-        defalut="BEVEL_WEIGHTS",
+        default="BEVEL_WEIGHTS",
     )  # type: ignore
 
     channel: EnumProperty(
@@ -96,7 +96,7 @@ class SimpleToolbox_OT_EdgeDataToVertexColour(bpy.types.Operator):
 
     target_attribute_name: StringProperty(
         name="Attribute Name",
-        description="Colour Attribute to write to. Created (Byte Colour, Face Corner) if it does not exist",
+        description="Colour Attribute to write to. Created (Face Corner, Colour Float) if it does not exist",
         default="EdgeData",
     )  # type: ignore
 
@@ -150,7 +150,7 @@ class SimpleToolbox_OT_EdgeDataToVertexColour(bpy.types.Operator):
         wm.progress_begin(0, len(objects))
 
         converted = 0
-        no_edge_data = 0
+        no_edge_data = []
         name_clash = []
 
         for i, obj in enumerate(objects):
@@ -220,7 +220,7 @@ class SimpleToolbox_OT_EdgeDataToVertexColour(bpy.types.Operator):
         msg = f"{source_label} -> '{attr_name}' ({self.channel}) on {converted} object(s) in {total_time:.3f}s"
 
         if name_clash:
-            msg += f". Skipped, '{attr_name}' is not a Colour Attribute: {' '.join(name_clash)}"
+            msg += f". Skipped, '{attr_name}' is not a Colour Attribute: {', '.join(name_clash)}"
         if no_edge_data:
             msg += f". No {source_label} data on: {', '.join(no_edge_data)}"
 
@@ -228,6 +228,95 @@ class SimpleToolbox_OT_EdgeDataToVertexColour(bpy.types.Operator):
         self.report({"WARNING"} if (name_clash or no_edge_data) else {"INFO"}, msg)
 
         return {"FINISHED"} if converted else {"CANCELLED"}
+
+
+class SimpleToolbox_OT_CreateEdgeDataColourAttribute(bpy.types.Operator):
+    bl_label = "Create Colour Attribute"
+    bl_idname = "r0tools.edge_data_create_colour_attribute"
+    bl_description = (
+        "Create the target Colour Attribute on the selected meshes if it does not exist, and make it active"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    attribute_name: StringProperty(
+        name="Attribute Name",
+        description="Colour Attribute to create or make active",
+        default="EdgeData",
+    )  # type: ignore
+
+    data_type: EnumProperty(
+        name="Type",
+        items=[
+            ("FLOAT_COLOR", "Colour", "32-bit float per channel"),
+            ("BYTE_COLOR", "Byte Colour", "8 bits per channel"),
+        ],
+        default="FLOAT_COLOR",
+    )  # type: ignore
+
+    domain: EnumProperty(
+        name="Domain",
+        items=[
+            ("CORNER", "Face Corner", "Store per face corner"),
+            ("POINT", "Vertex", "Store per vertex"),
+        ],
+        default="CORNER",
+    )  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return any(obj.type == u.OBJECT_TYPES.MESH for obj in u.get_selected_objects(context))
+
+    def invoke(self, context, event):
+        self.attribute_name = u.get_addon_edge_data_props().vcol_layer_name
+        return self.execute(context)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "attribute_name")
+
+        row = layout.row(align=True)
+        row.prop(self, "data_type", expand=True)
+
+        row = layout.row(align=True)
+        row.prop(self, "domain", expand=True)
+
+    def execute(self, context):
+        attr_name = self.attribute_name.strip()
+        if not attr_name:
+            self.report({"ERROR"}, "Attribute name is empty")
+            return {"CANCELLED"}
+
+        created = 0
+        activated = 0
+        name_clash = []
+
+        for obj in u.iter_scene_objects(selected=True, types=[u.OBJECT_TYPES.MESH]):
+            mesh = obj.data
+            colour_attribute = mesh.color_attributes.get(attr_name)
+
+            if colour_attribute is None:
+                if mesh.attributes.get(attr_name) is not None:
+                    # Name taken
+                    name_clash.append(obj.name)
+                    continue
+
+                colour_attribute = mesh.color_attributes.new(name=attr_name, type=self.data_type, domain=self.domain)
+                created += 1
+
+            mesh.color_attributes.active_color = colour_attribute
+            activated += 1
+
+        # Remember last used name in Panel
+        u.get_addon_edge_data_props().vcol_layer_name = attr_name
+
+        msg = f"'{attr_name}': created on {created}, active on {activated} object(s)"
+        if name_clash:
+            msg += f". Skipped, '{attr_name}' is not a colour attribute: {', '.join(name_clash)}"
+            self.report({"WARNING"}, msg)
+        else:
+            self.report({"INFO"}, msg)
+
+        return {"FINISHED"} if activated else {"CANCELLED"}
 
 
 class SimpleToolbox_OT_SelectEdgesWithValue(bpy.types.Operator):
@@ -649,6 +738,7 @@ class SimpleToolbox_OT_SelectColourAttributeLayer(bpy.types.Operator):
 # fmt: off
 classes = [
     SimpleToolbox_OT_EdgeDataToVertexColour,
+    SimpleToolbox_OT_CreateEdgeDataColourAttribute,
     SimpleToolbox_OT_ApplyEdgeDataValuePreset,
     SimpleToolbox_OT_SelectEdgesWithValue,
     SimpleToolbox_OT_ApplyEdgeDataValueFromActiveEdge,
