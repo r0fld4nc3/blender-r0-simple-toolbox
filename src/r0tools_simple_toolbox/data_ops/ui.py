@@ -63,12 +63,12 @@ def draw_edge_bweights_presets_operators(layout, context):
 
     # Layer to select
     row = layout.row(align=True)
-    op = row.operator(SimpleToolbox_OT_SelectColourAttributeLayer.bl_idname, text="Select Bevel Layer")
-    op.select_bevel_layer = True
-    op.select_crease_layer = False
-    op = row.operator(SimpleToolbox_OT_SelectColourAttributeLayer.bl_idname, text="Select Crease Layer")
-    op.select_bevel_layer = False
-    op.select_crease_layer = True
+    op = row.operator(
+        SimpleToolbox_OT_SelectColourAttributeLayer.bl_idname,
+        text=f"Select '{addon_edge_data_props.vcol_layer_name}' Layer",
+        icon="GROUP_VCOL",
+    )
+    op.attribute_name = addon_edge_data_props.vcol_layer_name
 
     row = layout.row()
 
@@ -136,6 +136,10 @@ def draw_edge_data_panel_ui(layout, context):
     row = box.row()
     row.scale_y = 2
     row.operator(SimpleToolbox_OT_EdgeDataToVertexColour.bl_idname, icon="GROUP_VCOL")
+
+    # Target Colour Attribute
+    row = box.row(align=True)
+    row.prop(addon_edge_data_props, "vcol_layer_name", text="Attribute")
 
     # Apply to channels
     row = box.row()

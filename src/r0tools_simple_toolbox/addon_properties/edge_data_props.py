@@ -36,8 +36,11 @@ class R0PROP_PG_EdgeBWeightsPresets(bpy.types.PropertyGroup):
 
 
 class r0SimpleToolboxEdgeDataProps(bpy.types.PropertyGroup):
-    vcol_bevel_layer_name: StringProperty(default="BevelToVcol")  # type: ignore
-    vcol_crease_layer_name: StringProperty(default="CreaseToVcol")  # type: ignore
+    vcol_layer_name: StringProperty(
+        name="Attribute Name",
+        description="Colour Attribute to write converted Edge Data to. Created if it does not exist",
+        default="Edge Data to Vertex Colour Bake",
+    )  # type: ignore
 
     edge_bweights_presets: PointerProperty(type=R0PROP_PG_EdgeBWeightsPresets)  # type: ignore
 

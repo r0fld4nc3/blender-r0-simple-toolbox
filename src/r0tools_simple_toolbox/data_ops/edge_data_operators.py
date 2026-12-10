@@ -6,6 +6,7 @@ import bmesh
 import bpy
 from bpy.props import (
     BoolProperty,
+    EnumProperty,
     FloatProperty,
     FloatVectorProperty,
     IntProperty,
@@ -16,6 +17,53 @@ from .. import utils as u
 
 log = logging.getLogger(__name__)
 
+# Lookups in order of preference (domain, bmesh layer collection getter)
+_COLOUR_LAYER_LOOKUPS = (
+    ("POINT", lambda bm: bm.verts.layers.float_color),
+    ("POINT", lambda bm: bm.verts.layers.color),
+    ("CORNER", lambda bm: bm.loops.layers.float_color),
+    ("CORNER", lambda bm: bm.loops.layers.color),
+)
+
+
+def _get_or_create_colour_layer(bm, mesh, name: str):
+    """
+    Find an existing Colour Attribute named `name` on any domain/type, or create one.
+
+    Returns:
+        (domain, layer, created). `layer` is None when `name` is already used by a
+        non-colour attribute, so nothing can be written.
+    """
+
+    for domain, get_layers in _COLOUR_LAYER_LOOKUPS:
+        layer = get_layers(bm).get(name)
+        if layer is not None:
+            return domain, layer, False
+
+    if mesh.attributes.get(name) is not None:
+        # Name taken by a non-colour attribute
+        return None, None, False
+
+    # Same type: Byte Colour on Face Corner
+    return "CORNER", bm.loops.layers.color.new(name), True
+
+
+def _vertex_values_from_edges(bm, edge_layer, use_max: bool) -> list[float]:
+    """Per-vertex value from connected edges that have a value > 0 (average or max)"""
+    bm.verts.index_update()
+    values = [0.0] * len(bm.verts)
+
+    if edge_layer is None:
+        return values
+
+    for vert in bm.verts:
+        weights = [edge[edge_layer] for edge in vert.link_edges if edge[edge_layer] > 0.0]
+        if weights:
+            value = max(weights) if use_max else sum(weights) / len(weights)
+            values[vert.index] = max(0.0, min(1.0, value))
+
+    return values
+
 
 class SimpleToolbox_OT_EdgeDataToVertexColour(bpy.types.Operator):
     bl_label = "Edge Data to Vertex Colours"
@@ -25,218 +73,161 @@ class SimpleToolbox_OT_EdgeDataToVertexColour(bpy.types.Operator):
     )
     bl_options = {"REGISTER", "UNDO"}
 
-    bevel_weights_to_vcol: BoolProperty(
-        name="Convert Bevel Weights", description="Convert Edge Bevel Weights to a Color Attribute"
+    source: EnumProperty(
+        name="Convert From",
+        description="Edge data to convert",
+        items=[
+            ("BEVEL_WEIGHTS", "Bevel Weights", "Convert Edge Bevel Weights"),
+            ("CREASES", "Creases", "Convert Edge Creases"),
+        ],
+        defalut="BEVEL_WEIGHTS",
     )  # type: ignore
 
-    crease_to_vcol: BoolProperty(
-        name="Convert Creases", description="Convert Edge Creases to a Color Attribute"
+    channel: EnumProperty(
+        name="Channel",
+        description="Colour channel to write the converted values to",
+        items=[
+            ("R", "Red", "Red Channel"),
+            ("G", "Green", "Green Channel"),
+            ("B", "Blue", "Blue Channel"),
+        ],
+        default="R",
+    )  # type: ignore
+
+    target_attribute_name: StringProperty(
+        name="Attribute Name",
+        description="Colour Attribute to write to. Created (Byte Colour, Face Corner) if it does not exist",
+        default="EdgeData",
     )  # type: ignore
 
     use_max_value: BoolProperty(
         name="Use Max Value",
-        description="Use the highest value among connected edges instead of averaging",
+        description="Use the heighest value among connected edges in instead of averaging",
         default=False,
-    )  # type: ignore
-
-    convert_to_channel_r: BoolProperty(
-        name="Red", description="Apply converted values to Red vertex colour channel", default=True
-    )  # type: ignore
-
-    convert_to_channel_g: BoolProperty(
-        name="Red", description="Apply converted values to Green vertex colour channel", default=False
-    )  # type: ignore
-
-    convert_to_channel_b: BoolProperty(
-        name="Red", description="Apply converted values to Blue vertex colour channel", default=False
     )  # type: ignore
 
     @classmethod
     def poll(cls, context):
-        addon_edge_data_props = u.get_addon_edge_data_props()
-
-        apply_as_bevel_weight = addon_edge_data_props.apply_as_bevel_weights
-        apply_as_crease = addon_edge_data_props.apply_as_creases
-
-        return u.get_selected_objects(context) and any([apply_as_bevel_weight, apply_as_crease])
+        return any(obj.type == u.OBJECT_TYPES.MESH for obj in u.get_selected_objects(context))
 
     def invoke(self, context, event):
         addon_edge_data_props = u.get_addon_edge_data_props()
 
-        self.bevel_weights_to_vcol = addon_edge_data_props.convert_data_as == "BEVEL_WEIGHTS"
-        self.crease_to_vcol = addon_edge_data_props.convert_data_as == "CREASES"
+        self.source = addon_edge_data_props.convert_data_as
+        self.channel = addon_edge_data_props.apply_value_to_channel_enum
+        self.target_attribute_name = addon_edge_data_props.vcol_layer_name
         self.use_max_value = addon_edge_data_props.convert_using_max_value
-
-        self.convert_to_channel_r = addon_edge_data_props.apply_value_to_channel_enum == "R"
-
-        self.convert_to_channel_g = addon_edge_data_props.apply_value_to_channel_enum == "G"
-
-        self.convert_to_channel_b = addon_edge_data_props.apply_value_to_channel_enum == "B"
 
         return self.execute(context)
 
     def draw(self, context):
         layout = self.layout
+        layout.prop(self, "target_attribute_name")
+
         row = layout.row(align=True)
-        row.prop(self, "bevel_weights_to_vcol", toggle=True)
-        row.prop(self, "crease_to_vcol", toggle=True)
+        row.prop(self, "source", expand=True)
+
+        row = layout.row(align=True)
+        row.prop(self, "channel", expand=True)
+
+        layout.prop(self, "use_max_value")
 
     def execute(self, context):
-        addon_edge_data_props = u.get_addon_edge_data_props()
+        attr_name = self.target_attribute_name.strip()
+        if not attr_name:
+            self.report({"ERROR"}, "Attribute name is empty")
+            return {"CANCELLED"}
 
-        # Update addon properties based on selection
-        addon_edge_data_props.bevel_weights_to_vcol = self.bevel_weights_to_vcol
-        addon_edge_data_props.crease_to_vcol = self.crease_to_vcol
+        channel_index = {"R": 0, "G": 1, "B": 2}[self.channel]
+        use_bevel = self.source == "BEVEL_WEIGHTS"
 
-        vcol_bevel_layer_name = addon_edge_data_props.vcol_bevel_layer_name
-        vcol_crease_layer_name = addon_edge_data_props.vcol_crease_layer_name
+        objects = list(u.iter_scene_objects(selected=True, types=[u.OBJECT_TYPES.MESH]))
 
         start_time = time.time()
 
         ### Progress Bar ###
         wm = context.window_manager
-        total_objects = len(u.get_selected_objects(context))
-        total_processed = 0
-        wm.progress_begin(0, total_objects)
+        wm.progress_begin(0, len(objects))
 
-        for obj in u.iter_scene_objects(selected=True, types=u.OBJECT_TYPES.MESH):
-            if not any([self.bevel_weights_to_vcol, self.crease_to_vcol]):
-                wm.progress_end()
-                return {"CANCELLED"}
+        converted = 0
+        no_edge_data = 0
+        name_clash = []
 
+        for i, obj in enumerate(objects):
             mesh = obj.data
+            in_edit_mode = obj.mode == u.OBJECT_MODES.EDIT
 
-            if obj.mode == u.OBJECT_MODES.EDIT:
+            if in_edit_mode:
                 bm = bmesh.from_edit_mesh(mesh)
             else:
                 bm = bmesh.new()
                 bm.from_mesh(mesh)
 
-            bm.verts.ensure_lookup_table()
-            bm.edges.ensure_lookup_table()
-            bm.faces.ensure_lookup_table()
+            domain, colour_layer, created = _get_or_create_colour_layer(bm, mesh, attr_name)
 
-            # Get Bevel/Crease Edge Attributes
-            edge_bevel_layer = u.bmesh_get_bevel_weight_edge_layer(bm)
-            crease_layer = u.bmesh_get_crease_layer(bm)
+            if colour_layer is None:
+                name_clash.append(obj.name)
+                if not in_edit_mode:
+                    bm.free()
+                wm.progress_update(i + 1)
+                continue
 
-            bevel_vcol_layer = None
-            crease_vcol_layer = None
+            if use_bevel:
+                edge_layer = u.bmesh_get_bevel_weight_edge_layer(bm)
+            else:
+                edge_layer = u.bmesh_get_crease_layer(bm)
 
-            # Create or get vertex color layers in bmesh
-            if self.bevel_weights_to_vcol:
-                bevel_vcol_layer = bm.loops.layers.color.get(vcol_bevel_layer_name)
-                if not bevel_vcol_layer:
-                    bevel_vcol_layer = bm.loops.layers.color.new(vcol_bevel_layer_name)
+            if edge_layer is None:
+                no_edge_data.append(obj.name)
 
-            if self.crease_to_vcol:
-                crease_vcol_layer = bm.loops.layers.color.get(vcol_crease_layer_name)
-                if not crease_vcol_layer:
-                    crease_vcol_layer = bm.loops.layers.color.new(vcol_crease_layer_name)
+            values = _vertex_values_from_edges(bm, edge_layer, self.use_max_value)
 
-            # Calculate vertex values by averaging connected edge values
-            vertex_bevel_values = {}
-            vertex_crease_values = {}
+            # Only picked channel changes. New Attribute starts Black.
+            if domain == "POINT":
+                for vert in bm.verts:
+                    colour = [0.0, 0.0, 0.0, 1.0] if created else list(vert[colour_layer])
+                    colour[channel_index] = values[vert.index]
+                    vert[colour_layer] = colour
+            else:
+                for face in bm.faces:
+                    for loop in face.loops:
+                        colour = [0.0, 0.0, 0.0, 1.0] if created else list(loop[colour_layer])
+                        colour[channel_index] = values[loop.vert.index]
+                        loop[colour_layer] = colour
 
-            for vert in bm.verts:
-                connected_edges = vert.link_edges
-
-                if connected_edges:
-                    if self.bevel_weights_to_vcol:
-                        if edge_bevel_layer:
-                            # Only consider edges with bevel values > 0
-                            edges_with_bevel = [
-                                edge[edge_bevel_layer] for edge in connected_edges if edge[edge_bevel_layer] > 0
-                            ]
-                            if edges_with_bevel:
-                                if self.use_max_value:
-                                    bevel_value = max(edges_with_bevel)
-                                else:
-                                    bevel_value = sum(edges_with_bevel) / len(edges_with_bevel)
-                                vertex_bevel_values[vert.index] = max(0.0, min(1.0, bevel_value))
-                            else:
-                                vertex_bevel_values[vert.index] = 0.0
-                        else:
-                            vertex_bevel_values[vert.index] = 0.0
-
-                    if self.crease_to_vcol:
-                        if crease_layer:
-                            # Only consider edges with crease values > 0
-                            edges_with_crease = [
-                                edge[crease_layer] for edge in connected_edges if edge[crease_layer] > 0
-                            ]
-                            if edges_with_crease:
-                                if self.use_max_value:
-                                    crease_value = max(edges_with_crease)
-                                else:
-                                    crease_value = sum(edges_with_crease) / len(edges_with_crease)
-                                vertex_crease_values[vert.index] = max(0.0, min(1.0, crease_value))
-                            else:
-                                vertex_crease_values[vert.index] = 0.0
-                        else:
-                            vertex_crease_values[vert.index] = 0.0
-                else:
-                    if self.crease_to_vcol:
-                        vertex_crease_values[vert.index] = 0.0
-                    if self.bevel_weights_to_vcol:
-                        vertex_bevel_values[vert.index] = 0.0
-
-            # Apply values to loops
-            # Vertex Colors are stored per face corner
-            for face in bm.faces:
-                for loop in face.loops:
-                    vert_idx = loop.vert.index
-                    if self.bevel_weights_to_vcol:
-                        bevel_value = vertex_bevel_values.get(vert_idx, 0.0)
-
-                        existing_color = loop[bevel_vcol_layer]
-
-                        # Apply values to RGB channels
-                        bevel_value_r = bevel_value if self.convert_to_channel_r else existing_color[0]
-                        bevel_value_g = bevel_value if self.convert_to_channel_g else existing_color[1]
-                        bevel_value_b = bevel_value if self.convert_to_channel_b else existing_color[2]
-
-                        loop[bevel_vcol_layer] = (bevel_value_r, bevel_value_g, bevel_value_b, 1.0)
-
-                    if self.crease_to_vcol:
-                        crease_value = vertex_crease_values.get(vert_idx, 0.0)
-
-                        existing_color = loop[crease_vcol_layer]
-
-                        # Apply values to RGB channels
-                        crease_value_r = crease_value if self.convert_to_channel_r else existing_color[0]
-                        crease_value_g = crease_value if self.convert_to_channel_g else existing_color[1]
-                        crease_value_b = crease_value if self.convert_to_channel_b else existing_color[2]
-
-                        loop[crease_vcol_layer] = (crease_value_r, crease_value_g, crease_value_b, 1.0)
-
-            # Allow bmesh to update to prevent decode errors
-            if obj.mode == u.OBJECT_MODES.EDIT:
+            if in_edit_mode:
                 bmesh.update_edit_mesh(mesh)
             else:
                 bm.to_mesh(mesh)
+                bm.free()
+                mesh.update()
 
-            bm.free()
+            # Make attribute active so it's visible in Viewport mode
+            colour_attribute = mesh.color_attributes.get(attr_name)
+            if colour_attribute is not None:
+                mesh.color_attributes.active_color = colour_attribute
 
-            total_processed += 1
-            wm.progress_update(total_processed)
-
-        # Set Bevel layer as active
-        if self.bevel_weights_to_vcol:
-            bpy.ops.r0tools.select_vcol_layer(select_bevel_layer=True)
-        # Set Crease layer as active
-        elif self.crease_to_vcol:
-            bpy.ops.r0tools.select_vcol_layer(select_crease_layer=True)
+            converted += 1
+            wm.progress_update(i + 1)
 
         wm.progress_end()
-        end_time = time.time()
-        total_time = end_time - start_time
-        duration_msg = f"Finished. Took {total_time:.4f} seconds."
 
-        log.info(f"EdgeDataToVertexColour: {duration_msg}")
-        self.report({"INFO"}, duration_msg)
+        # Remember last used name in panel
+        u.get_addon_edge_data_props().vcol_layer_name = attr_name
 
-        return {"FINISHED"}
+        total_time = time.time() - start_time
+        source_label = "Bevel Weights" if use_bevel else "Creases"
+        msg = f"{source_label} -> '{attr_name}' ({self.channel}) on {converted} object(s) in {total_time:.3f}s"
+
+        if name_clash:
+            msg += f". Skipped, '{attr_name}' is not a Colour Attribute: {' '.join(name_clash)}"
+        if no_edge_data:
+            msg += f". No {source_label} data on: {', '.join(no_edge_data)}"
+
+        log.info(f"[EdgeDataToVertexColour] {msg}")
+        self.report({"WARNING"} if (name_clash or no_edge_data) else {"INFO"}, msg)
+
+        return {"FINISHED"} if converted else {"CANCELLED"}
 
 
 class SimpleToolbox_OT_SelectEdgesWithValue(bpy.types.Operator):
@@ -627,64 +618,30 @@ class SimpleToolbox_OT_SelectEdgeDataValueFromActiveEdge(bpy.types.Operator):
 class SimpleToolbox_OT_SelectColourAttributeLayer(bpy.types.Operator):
     bl_label = "Select Colour Attribute Layer"
     bl_idname = "r0tools.select_vcol_layer"
-    bl_description = "Which colour attribute layer to select"
+    bl_description = "Set the named Colour Attribute as active on the selected objects"
     bl_options = {"REGISTER", "UNDO"}
 
     accepted_contexts = [u.OBJECT_MODES.OBJECT, u.OBJECT_MODES.EDIT_MESH]
 
-    select_bevel_layer: BoolProperty(default=False, name="Select Bevel Layer", description="Select Bevel Layer")  # type: ignore
-    select_crease_layer: BoolProperty(default=False, name="Select Crease Layer", description="Select Crease Layer")  # type: ignore
+    attribute_name: StringProperty(name="Attribute Name", description="Colour Attributes to make active")  # type: ignore
 
     @classmethod
     def poll(cls, context):
         return context.mode in cls.accepted_contexts and u.get_selected_objects(context)
 
-    def draw(self, context):
-        layout = self.layout
-        row = layout.row(align=True)
-        row.prop(self, "select_bevel_layer", toggle=True)
-        row.prop(self, "select_crease_layer", toggle=True)
-
     def execute(self, context):
-        addon_edge_data_props = u.get_addon_edge_data_props()
+        self.attribute_name = self.attribute_name or u.get_addon_edge_data_props().vcol_layer_name
 
-        bevel_layer_name = addon_edge_data_props.vcol_bevel_layer_name
-        crease_layer_name = addon_edge_data_props.vcol_crease_layer_name
-
-        bevel_objects_applied = 0
-        crease_objects_applied = 0
-
+        objects_applied = 0
         for obj in u.iter_scene_objects(selected=True, types=[u.OBJECT_TYPES.MESH]):
-            mesh = obj.data
+            colour_attribute = obj.data.color_attributes.get(self.attribute_name, None)
+            if colour_attribute:
+                obj.data.color_attributes.active_color = colour_attribute
+                objects_applied += 1
 
-            """
-            if obj.mode == u.OBJECT_MODES.EDIT:
-                bm = bmesh.from_edit_mesh(mesh)
-            else:
-                bm = bmesh.new()
-                bm.from_mesh(mesh)
-            """
-
-            # Set Bevel layer as active
-            if self.select_bevel_layer:
-                vcol_bevel_attribute_layer = mesh.color_attributes.get(bevel_layer_name, None)
-                if vcol_bevel_attribute_layer:
-                    mesh.color_attributes.active_color = vcol_bevel_attribute_layer
-                    # bpy.ops.geometry.color_attribute_render_set(name="Bevel")
-                    bevel_objects_applied += 1
-
-            # Set Crease layer as active
-            elif self.select_crease_layer:
-                vcol_crease_attribute_layer = mesh.color_attributes.get(crease_layer_name, None)
-                if vcol_crease_attribute_layer:
-                    mesh.color_attributes.active_color = vcol_crease_attribute_layer
-                    crease_objects_applied += 1
-
-        if self.select_bevel_layer:
-            self.report({"INFO"}, f"Selected Bevel Colour Attribute Layer for {bevel_objects_applied} Objects")
-
-        if self.select_crease_layer:
-            self.report({"INFO"}, f"Selected Crease Colour Attribute Layer for {crease_objects_applied} Objects")
+        msg = f"Selected Colour Attribute '{self.attribute_name}' for {objects_applied} Objects"
+        log.info(msg)
+        self.report({"INFO"}, msg)
 
         return {"FINISHED"}
 
