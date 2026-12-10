@@ -134,7 +134,7 @@ class SimpleToolbox_OT_RelinkExportFolder(bpy.types.Operator):
     def invoke(self, context, event):
         export_item = get_export_set_at_index(self.index)
         if export_item is None or not export_item.export_path:
-            msg = f"Export Set '{export_item.name}' has no path to relink"
+            msg = f"Export Set '{export_item}' has no path to relink"
             self.report({"ERROR"}, msg)
             log.error(msg)
             return {"CANCELLED"}
@@ -151,10 +151,10 @@ class SimpleToolbox_OT_RelinkExportFolder(bpy.types.Operator):
     def execute(self, context):
         export_item = get_export_set_at_index(self.index)
         if export_item is None or not export_item.export_path:
-            msg = f"Export Set '{export_item.name}' has not path to relink"
+            msg = f"Export Set '{export_item}' has no path to relink"
             self.report({"ERROR"}, msg)
             log.error(msg)
-            return {"CANCELLD"}
+            return {"CANCELLED"}
 
         new_dir = Path(bpy.path.abspath(self.directory))
         if not new_dir.is_dir():
